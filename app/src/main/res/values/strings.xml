@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="intro_next">Next</string>
     <!-- Intro -->
     <string name="intro1_text">An open source launcher with lots of useful features.</string>
     <string name="intro1_community">Large Community</string>
