@@ -1,105 +1,109 @@
 package com.benny.openlauncher.activity;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
-import android.support.annotation.Nullable;
-import android.view.LayoutInflater;
-import android.view.View;
-import android.view.ViewGroup;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import com.benny.openlauncher.R;
 
-import agency.tango.materialintroscreen.MaterialIntroActivity;
-import agency.tango.materialintroscreen.SlideFragment;
-import agency.tango.materialintroscreen.SlideFragmentBuilder;
-import agency.tango.materialintroscreen.widgets.OverScrollViewPager;
-import agency.tango.materialintroscreen.widgets.SwipeableViewPager;
+/** Lightweight onboarding using platform views instead of the discontinued intro library. */
+public class OnBoardActivity extends Activity {
+    private int page;
+    private LinearLayout root;
+    private TextView title;
+    private TextView description;
+    private ImageView image;
+    private Button next;
 
-public class OnBoardActivity extends MaterialIntroActivity {
+    private final int[] images = {0, R.drawable.intro_2, R.drawable.intro_3, R.drawable.intro_4};
+    private final int[] titles = {R.string.app_name, R.string.minibar,
+            R.string.pref_title__app_drawer, R.string.pref_title__search_bar};
+    private final int[] descriptions = {R.string.intro1_text, R.string.intro2_text,
+            R.string.intro3_text, R.string.intro4_text};
+    private final int[] backgrounds = {R.color.materialBlue, R.color.materialRed,
+            R.color.materialGreen, R.color.materialBlue};
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
-        // TODO remove after sufficient time has passed
         if (!getSharedPreferences("quickSettings", Context.MODE_PRIVATE).getBoolean("firstStart", true)) {
-            getSharedPreferences("app", Context.MODE_PRIVATE).edit().putBoolean(getResources().getString(R.string.pref_key__show_intro), false).commit();
+            getSharedPreferences("app", Context.MODE_PRIVATE)
+                    .edit().putBoolean(getString(R.string.pref_key__show_intro), false).apply();
         }
-        if (!getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean(getResources().getString(R.string.pref_key__show_intro), false)) {
-            skipStart();
+        if (!getSharedPreferences("app", Context.MODE_PRIVATE)
+                .getBoolean(getString(R.string.pref_key__show_intro), false)) {
+            finishOnboarding();
             return;
         }
 
-        OverScrollViewPager overScrollLayout = findViewById(agency.tango.materialintroscreen.R.id.view_pager_slides);
-        SwipeableViewPager viewPager = overScrollLayout.getOverScrollView();
-        viewPager.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        root.setPadding(dp(24), dp(24), dp(24), dp(24));
+        image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        root.addView(image, new LinearLayout.LayoutParams(-1, 0, 3));
+        title = new TextView(this);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(26);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(12), 0, dp(8));
+        root.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        description = new TextView(this);
+        description.setTextColor(Color.WHITE);
+        description.setTextSize(17);
+        description.setGravity(Gravity.CENTER);
+        root.addView(description, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        addSlide(new OnBoardActivity.CustomSlide());
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        Button skip = new Button(this);
+        skip.setText(android.R.string.cancel);
+        skip.setOnClickListener(v -> finishOnboarding());
+        next = new Button(this);
+        next.setText(android.R.string.next);
+        next.setOnClickListener(v -> {
+            if (page == images.length - 1) finishOnboarding();
+            else { page++; renderPage(); }
+        });
+        actions.addView(skip);
+        actions.addView(next);
+        root.addView(actions);
+        setContentView(root);
+        renderPage();
+    }
 
-        addSlide(new SlideFragmentBuilder()
-                .backgroundColor(R.color.materialRed)
-                .buttonsColor(R.color.introButton)
-                .image(R.drawable.intro_2)
-                .title(getString(R.string.minibar))
-                .description(getString(R.string.intro2_text))
-                .build());
+    private void renderPage() {
+        root.setBackgroundColor(getResources().getColor(backgrounds[page]));
+        image.setImageResource(images[page] == 0 ? R.mipmap.ic_launcher : images[page]);
+        title.setText(titles[page]);
+        description.setText(descriptions[page]);
+        next.setText(page == images.length - 1 ? android.R.string.ok : android.R.string.next);
+    }
 
-        addSlide(new SlideFragmentBuilder()
-                .backgroundColor(R.color.materialGreen)
-                .buttonsColor(R.color.introButton)
-                .image(R.drawable.intro_3)
-                .title(getString(R.string.pref_title__app_drawer))
-                .description(getString(R.string.intro3_text))
-                .build());
-
-        addSlide(new SlideFragmentBuilder()
-                .backgroundColor(R.color.materialBlue)
-                .buttonsColor(R.color.introButton)
-                .image(R.drawable.intro_4)
-                .title(getString(R.string.pref_title__search_bar))
-                .description(getString(R.string.intro4_text))
-                .build());
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
     @Override
-    public void onFinish() {
-        super.onFinish();
-        setState();
+    public void onBackPressed() {
+        if (page > 0) { page--; renderPage(); }
+        else finishOnboarding();
     }
 
-    private void skipStart() {
-        setState();
-        finish();
-    }
-
-
-    private void setState() {
-        getSharedPreferences("app", Context.MODE_PRIVATE).edit().putBoolean(getResources().getString(R.string.pref_key__show_intro), false).apply();
-
+    private void finishOnboarding() {
+        getSharedPreferences("app", Context.MODE_PRIVATE).edit()
+                .putBoolean(getString(R.string.pref_key__show_intro), false).apply();
         Intent intent = new Intent(this, HomeActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivity(intent);
-    }
-
-    public static class CustomSlide extends SlideFragment {
-        public CustomSlide() {
-        }
-
-        @Nullable
-        @Override
-        public View onCreateView(LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-            return inflater.inflate(R.layout.view_intro, container, false);
-        }
-
-        @Override
-        public int backgroundColor() {
-            return R.color.materialBlue;
-        }
-
-        @Override
-        public int buttonsColor() {
-            return R.color.introButton;
-        }
+        finish();
     }
 }
