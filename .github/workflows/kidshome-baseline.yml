@@ -1,6 +1,7 @@
 name: KidsHome baseline verification
 
 on:
+  # Only the newest commit needs a full SDK install and verification.
   push:
     branches:
       - kids-home/preparation
@@ -8,6 +9,10 @@ on:
     branches:
       - kids-home/preparation
   workflow_dispatch:
+
+concurrency:
+  group: kidshome-baseline-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -49,7 +54,7 @@ jobs:
           ./gradlew --version
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon --stacktrace clean assembleFlavorAtest
+        run: ./gradlew --no-daemon --stacktrace clean assembleFlavorAtestDebug
 
       - name: Run unit tests
         run: ./gradlew --no-daemon --stacktrace testFlavorDefaultDebugUnitTest
