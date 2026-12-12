@@ -251,6 +251,90 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return true;
     }
 
+    /** Saves or removes a daily time limit. A value <= 0 removes the limit. */
+    public void setKidTimeLimit(String scopeType, String scopeId, int dailyMinutes,
+                                String scheduleJson) {
+        if (!isValidLimitScope(scopeType, scopeId)) return;
+        SQLiteDatabase db = getWritableDatabase();
+        if (dailyMinutes <= 0 && (scheduleJson == null || scheduleJson.length() == 0)) {
+            db.delete("kid_time_limits", "scope_type = ? AND scope_id = ?",
+                    new String[]{scopeType, scopeId});
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("scope_type", scopeType);
+        values.put("scope_id", scopeId);
+        values.put("daily_minutes", Math.max(0, dailyMinutes));
+        values.put("schedule_json", scheduleJson);
+        db.insertWithOnConflict("kid_time_limits", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    private boolean isValidLimitScope(String type, String id) {
+        return ("total".equals(type) || "group".equals(type) || "app".equals(type))
+                && id != null && id.trim().length() > 0;
+    }
+
+    public KidTimeLimit getKidTimeLimit(String scopeType, String scopeId) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT daily_minutes, schedule_json FROM kid_time_limits WHERE scope_type = ? AND scope_id = ?",
+                new String[]{scopeType, scopeId});
+        try {
+            if (!cursor.moveToFirst()) return null;
+            return new KidTimeLimit(scopeType, scopeId, cursor.getInt(0), cursor.getString(1));
+        } finally {
+            cursor.close();
+        }
+    }
+
+    /** Records a non-negative usage delta for a local calendar day and app package. */
+    public void addKidUsage(String day, String packageName, int seconds) {
+        if (day == null || packageName == null || seconds <= 0) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put("day", day);
+        values.put("package_name", packageName);
+        values.put("used_seconds", seconds);
+        db.insertWithOnConflict("kid_usage_daily", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+        db.execSQL("UPDATE kid_usage_daily SET used_seconds = used_seconds + ? WHERE day = ? AND package_name = ?",
+                new Object[]{seconds, day, packageName});
+    }
+
+    public int getKidUsageSeconds(String day, String packageName) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(used_seconds), 0) FROM kid_usage_daily WHERE day = ? AND package_name = ?",
+                new String[]{day, packageName});
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public int getKidTotalUsageSeconds(String day) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(used_seconds), 0) FROM kid_usage_daily WHERE day = ?",
+                new String[]{day});
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public static final class KidTimeLimit {
+        public final String scopeType;
+        public final String scopeId;
+        public final int dailyMinutes;
+        public final String scheduleJson;
+
+        public KidTimeLimit(String scopeType, String scopeId, int dailyMinutes, String scheduleJson) {
+            this.scopeType = scopeType;
+            this.scopeId = scopeId;
+            this.dailyMinutes = dailyMinutes;
+            this.scheduleJson = scheduleJson;
+        }
+    }
+
     private void createKidsHomeTables(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, icon TEXT)");
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_allowed_apps (package_name TEXT NOT NULL, activity_name TEXT NOT NULL, group_id INTEGER, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, activity_name), FOREIGN KEY(group_id) REFERENCES kid_groups(id) ON DELETE SET NULL)");
