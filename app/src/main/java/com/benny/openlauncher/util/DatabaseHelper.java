@@ -86,6 +86,98 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return components;
     }
 
+    /** Creates the four starter categories once, without overwriting parent changes. */
+    public void ensureKidDefaultGroups() {
+        Cursor cursor = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM kid_groups", null);
+        int count = 0;
+        try {
+            if (cursor.moveToFirst()) count = cursor.getInt(0);
+        } finally {
+            cursor.close();
+        }
+        if (count != 0) return;
+        String[] names = {"Игры", "Программы", "Обучение", "Творчество"};
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < names.length; i++) {
+                ContentValues values = new ContentValues();
+                values.put("name", names[i]);
+                values.put("position", i);
+                db.insert("kid_groups", null, values);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public List<Long> getKidGroupIds() {
+        List<Long> ids = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id FROM kid_groups ORDER BY position ASC, id ASC", null);
+        try {
+            while (cursor.moveToNext()) ids.add(cursor.getLong(0));
+        } finally {
+            cursor.close();
+        }
+        return ids;
+    }
+
+    public List<String> getKidGroupNames() {
+        List<String> names = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT name FROM kid_groups ORDER BY position ASC, id ASC", null);
+        try {
+            while (cursor.moveToNext()) names.add(cursor.getString(0));
+        } finally {
+            cursor.close();
+        }
+        return names;
+    }
+
+    public List<String> getKidAllowedAppComponentsForGroup(long groupId) {
+        List<String> components = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT package_name, activity_name FROM kid_allowed_apps WHERE group_id = ? ORDER BY position ASC",
+                new String[]{String.valueOf(groupId)});
+        try {
+            while (cursor.moveToNext()) {
+                components.add(cursor.getString(0) + "/" + cursor.getString(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return components;
+    }
+
+    /** Replaces only one category; approvals in other categories are preserved. */
+    public void replaceKidAllowedAppsForGroup(long groupId, List<String> components) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("kid_allowed_apps", "group_id = ?",
+                    new String[]{String.valueOf(groupId)});
+            int position = 0;
+            for (String component : components) {
+                int separator = component.indexOf('/');
+                if (separator <= 0 || separator == component.length() - 1) continue;
+                String packageName = component.substring(0, separator);
+                String activityName = component.substring(separator + 1);
+                ContentValues values = new ContentValues();
+                values.put("package_name", packageName);
+                values.put("activity_name", activityName);
+                values.put("group_id", groupId);
+                values.put("position", position++);
+                db.insertWithOnConflict("kid_allowed_apps", null, values,
+                        SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     private void createKidsHomeTables(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, icon TEXT)");
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_allowed_apps (package_name TEXT NOT NULL, activity_name TEXT NOT NULL, group_id INTEGER, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, activity_name), FOREIGN KEY(group_id) REFERENCES kid_groups(id) ON DELETE SET NULL)");
