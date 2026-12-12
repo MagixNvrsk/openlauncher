@@ -178,6 +178,79 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         }
     }
 
+    public long createKidGroup(String name) {
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.length() == 0) return -1L;
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor cursor = db.rawQuery("SELECT COALESCE(MAX(position), -1) + 1 FROM kid_groups", null);
+        int position = 0;
+        try {
+            if (cursor.moveToFirst()) position = cursor.getInt(0);
+        } finally {
+            cursor.close();
+        }
+        ContentValues values = new ContentValues();
+        values.put("name", cleanName);
+        values.put("position", position);
+        return db.insert("kid_groups", null, values);
+    }
+
+    public boolean renameKidGroup(long groupId, String name) {
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.length() == 0) return false;
+        ContentValues values = new ContentValues();
+        values.put("name", cleanName);
+        return getWritableDatabase().update("kid_groups", values, "id = ?",
+                new String[]{String.valueOf(groupId)}) > 0;
+    }
+
+    public boolean deleteKidGroup(long groupId) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("kid_allowed_apps", "group_id = ?",
+                    new String[]{String.valueOf(groupId)});
+            int deleted = db.delete("kid_groups", "id = ?",
+                    new String[]{String.valueOf(groupId)});
+            db.setTransactionSuccessful();
+            return deleted > 0;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public boolean moveKidGroup(long groupId, int direction) {
+        if (direction != -1 && direction != 1) return false;
+        SQLiteDatabase db = getWritableDatabase();
+        List<Long> ids = new ArrayList<>();
+        Cursor cursor = db.rawQuery(
+                "SELECT id FROM kid_groups ORDER BY position ASC, id ASC", null);
+        try {
+            while (cursor.moveToNext()) ids.add(cursor.getLong(0));
+        } finally {
+            cursor.close();
+        }
+        int index = ids.indexOf(groupId);
+        int target = index + direction;
+        if (index < 0 || target < 0 || target >= ids.size()) return false;
+        Long current = ids.get(index);
+        ids.set(index, ids.get(target));
+        ids.set(target, current);
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < ids.size(); i++) {
+                ContentValues values = new ContentValues();
+                values.put("position", i);
+                db.update("kid_groups", values, "id = ?",
+                        new String[]{String.valueOf(ids.get(i))});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return true;
+    }
+
     private void createKidsHomeTables(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, icon TEXT)");
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_allowed_apps (package_name TEXT NOT NULL, activity_name TEXT NOT NULL, group_id INTEGER, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, activity_name), FOREIGN KEY(group_id) REFERENCES kid_groups(id) ON DELETE SET NULL)");
