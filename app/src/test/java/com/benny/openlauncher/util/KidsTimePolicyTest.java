@@ -44,6 +44,14 @@ public class KidsTimePolicyTest {
         assertFalse(KidsTimePolicy.isAllowedBySchedule("22:00-07:00", 12 * 60));
     }
 
+    @Test public void scheduleBlocksEvenWhenDailyQuotaIsUnlimited() {
+        KidsTimePolicy.Decision result = KidsTimePolicy.evaluate(
+                new KidsTimePolicy.Limit(0, "09:00-17:00"), 0,
+                null, 0, null, 0, 18 * 60);
+        assertTrue(result.blocked);
+        assertEquals("total", result.scope);
+    }
+
     @Test public void invalidScheduleFailsClosedAndEmptyMeansAllDay() {
         assertFalse(KidsTimePolicy.isAllowedBySchedule("bad", 600));
         assertTrue(KidsTimePolicy.isAllowedBySchedule("", 600));
