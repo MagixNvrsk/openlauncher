@@ -1,0 +1,57 @@
+package com.benny.openlauncher.util;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class KidsTimeLimitPolicyTest {
+    @Test public void noLimitsMeansUnlimited() {
+        KidsTimeLimitPolicy.Decision d = KidsTimeLimitPolicy.evaluate(0, null, 0, null, 0, null);
+        assertTrue(d.allowed);
+        assertEquals(Integer.MAX_VALUE, d.remainingSeconds);
+    }
+
+    @Test public void totalLimitHasPriorityWhenItIsTheTightest() {
+        KidsTimeLimitPolicy.Decision d = KidsTimeLimitPolicy.evaluate(
+                29 * 60, new KidsTimeLimitPolicy.Limit("total", "day", 30),
+                0, new KidsTimeLimitPolicy.Limit("group", "games", 90), 0, null);
+        assertTrue(d.allowed);
+        assertEquals(60, d.remainingSeconds);
+        assertEquals("total", d.blockingScope);
+    }
+
+    @Test public void appLimitOverridesGroupLimit() {
+        KidsTimeLimitPolicy.Decision d = KidsTimeLimitPolicy.evaluate(
+                0, null, 89 * 60, new KidsTimeLimitPolicy.Limit("group", "games", 90),
+                9 * 60, new KidsTimeLimitPolicy.Limit("app", "com.game", 10));
+        assertTrue(d.allowed);
+        assertEquals(60, d.remainingSeconds);
+        assertEquals("app", d.blockingScope);
+    }
+
+    @Test public void totalLimitStillAppliesAlongsideAppOverride() {
+        KidsTimeLimitPolicy.Decision d = KidsTimeLimitPolicy.evaluate(
+                60 * 60, new KidsTimeLimitPolicy.Limit("total", "day", 60),
+                0, new KidsTimeLimitPolicy.Limit("group", "games", 90),
+                0, new KidsTimeLimitPolicy.Limit("app", "com.game", 120));
+        assertFalse(d.allowed);
+        assertEquals(0, d.remainingSeconds);
+        assertEquals("total", d.blockingScope);
+    }
+
+    @Test public void overnightScheduleUsesStartDayForEarlyMorning() {
+        KidsTimeLimitPolicy.Limit l = new KidsTimeLimitPolicy.Limit("group", "games", 60,
+                22 * 60, 6 * 60, 1); // Monday 22:00 through Tuesday 06:00
+        assertTrue(l.isScheduledAt(0, 23 * 60));
+        assertTrue(l.isScheduledAt(1, 5 * 60));
+        assertFalse(l.isScheduledAt(1, 7 * 60));
+        assertFalse(l.isScheduledAt(2, 5 * 60));
+    }
+
+    @Test public void scheduleHonorsSelectedDays() {
+        KidsTimeLimitPolicy.Limit l = new KidsTimeLimitPolicy.Limit("group", "games", 60,
+                9 * 60, 17 * 60, 1 << 4); // Friday
+        assertTrue(l.isScheduledAt(4, 12 * 60));
+        assertFalse(l.isScheduledAt(3, 12 * 60));
+        assertFalse(l.isScheduledAt(4, 17 * 60));
+    }
+}
