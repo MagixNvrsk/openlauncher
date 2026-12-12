@@ -21,21 +21,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Current Android SDK command-line tools require JDK 17.
       - name: Set up Java 17 for Android SDK
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install baseline Android SDK packages
+      # Avoid the obsolete "tools" package requested by android-actions/setup-android.
+      - name: Configure Android SDK
         run: |
-          sdkmanager "platform-tools" "platforms;android-29" "build-tools;29.0.3"
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses
+          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-29" "build-tools;29.0.3"
 
-      # The upstream project uses Gradle 6.3 / AGP 3.6.3 and must run on Java 8.
       - name: Set up Java 8 for Gradle
         uses: actions/setup-java@v5
         with:
