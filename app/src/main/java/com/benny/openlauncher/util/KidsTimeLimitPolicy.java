@@ -36,18 +36,20 @@ public final class KidsTimeLimitPolicy {
         public boolean isScheduledAt(int dayOfWeekMondayZero, int minuteOfDay) {
             if (dayOfWeekMondayZero < 0 || dayOfWeekMondayZero > 6
                     || minuteOfDay < 0 || minuteOfDay >= 1440) return false;
-            if ((daysMask & (1 << dayOfWeekMondayZero)) == 0) return false;
-            if (startMinute == endMinute) return true;
-            if (startMinute < endMinute) {
-                return minuteOfDay >= startMinute && minuteOfDay < endMinute;
+            if (startMinute == endMinute) {
+                return (daysMask & (1 << dayOfWeekMondayZero)) != 0;
             }
-            // Overnight window belongs to the day on which it started.
-            if (minuteOfDay >= startMinute) return true;
+            if (startMinute < endMinute) {
+                return (daysMask & (1 << dayOfWeekMondayZero)) != 0
+                        && minuteOfDay >= startMinute && minuteOfDay < endMinute;
+            }
+            // The after-midnight tail belongs to the previous day's window.
             if (minuteOfDay < endMinute) {
                 int previousDay = (dayOfWeekMondayZero + 6) % 7;
                 return (daysMask & (1 << previousDay)) != 0;
             }
-            return false;
+            return minuteOfDay >= startMinute
+                    && (daysMask & (1 << dayOfWeekMondayZero)) != 0;
         }
     }
 
