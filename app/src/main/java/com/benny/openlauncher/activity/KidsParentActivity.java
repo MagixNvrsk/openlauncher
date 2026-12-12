@@ -464,7 +464,8 @@ public final class KidsParentActivity extends Activity {
         for (ResolveInfo info : launchableApps) {
             if (info.activityInfo == null) continue;
             CharSequence appLabel = info.loadLabel(getPackageManager());
-            if (!appLabel.toString().toLowerCase(java.util.Locale.getDefault()).contains(filter)) continue;
+            boolean matchesFilter = appLabel.toString()
+                    .toLowerCase(java.util.Locale.getDefault()).contains(filter);
             final String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
             CheckBox check = new CheckBox(this);
             check.setText(appLabel);
@@ -477,8 +478,10 @@ public final class KidsParentActivity extends Activity {
             } catch (RuntimeException ignored) { }
             check.setChecked(approved.contains(component));
             appChecks.put(component, check);
-            appList.addView(check, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            if (matchesFilter) {
+                appList.addView(check, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
         }
     }
 
