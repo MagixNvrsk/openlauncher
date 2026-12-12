@@ -252,6 +252,15 @@ public final class KidsParentActivity extends Activity {
         groupSpinner.setAdapter(adapter);
         root.addView(groupSpinner);
 
+        Button manageGroups = new Button(this);
+        manageGroups.setText("Управление группами");
+        manageGroups.setTextSize(15);
+        root.addView(manageGroups, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        manageGroups.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showGroupManager(); }
+        });
+
         TextView help = new TextView(this);
         help.setText("Отметьте приложения, которые ребёнок сможет запускать в выбранной группе. Новые приложения скрыты, пока вы их не разрешите.");
         help.setTextSize(15);
@@ -306,6 +315,130 @@ public final class KidsParentActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { }
         });
         groupSpinner.setSelection(0);
+    }
+
+    private void showGroupManager() {
+        if (selectedGroupId != -1L) saveCurrentGroup();
+        final String[] names = groupNames.toArray(new String[0]);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Группы приложений")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showGroupActions(which);
+                    }
+                })
+                .setPositiveButton("Добавить группу", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showAddGroupDialog();
+                    }
+                })
+                .setNegativeButton("Закрыть", null);
+        builder.show();
+    }
+
+    private void showGroupActions(final int index) {
+        if (index < 0 || index >= groupIds.size()) return;
+        final long groupId = groupIds.get(index);
+        final String groupName = groupNames.get(index);
+        final String[] actions = {"Переименовать", "Переместить выше",
+                "Переместить ниже", "Удалить"};
+        new AlertDialog.Builder(this)
+                .setTitle(groupName)
+                .setItems(actions, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            showRenameGroupDialog(groupId, groupName, index);
+                        } else if (which == 1) {
+                            database.moveKidGroup(groupId, -1);
+                            refreshGroupSpinner(Math.max(0, index - 1));
+                        } else if (which == 2) {
+                            database.moveKidGroup(groupId, 1);
+                            refreshGroupSpinner(Math.min(groupIds.size() - 1, index + 1));
+                        } else {
+                            new AlertDialog.Builder(KidsParentActivity.this)
+                                    .setTitle("Удалить группу?")
+                                    .setMessage("Группа и разрешения приложений в ней будут удалены.")
+                                    .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int w) {
+                                            database.deleteKidGroup(groupId);
+                                            database.ensureKidDefaultGroups();
+                                            refreshGroupSpinner(Math.max(0, index - 1));
+                                        }
+                                    })
+                                    .setNegativeButton("Отмена", null)
+                                    .show();
+                        }
+                    }
+                })
+                .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showGroupManager();
+                    }
+                })
+                .show();
+    }
+
+    private void showAddGroupDialog() {
+        final EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint("Название группы");
+        new AlertDialog.Builder(this)
+                .setTitle("Новая группа")
+                .setView(name)
+                .setPositiveButton("Добавить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String value = name.getText().toString().trim();
+                        if (value.length() == 0) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Введите название группы.", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        long id = database.createKidGroup(value);
+                        refreshGroupSpinner(groupIds.size());
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void showRenameGroupDialog(final long groupId, String oldName, final int index) {
+        final EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setText(oldName);
+        new AlertDialog.Builder(this)
+                .setTitle("Переименовать группу")
+                .setView(name)
+                .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String value = name.getText().toString().trim();
+                        if (value.length() == 0) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Название не может быть пустым.", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        database.renameKidGroup(groupId, value);
+                        refreshGroupSpinner(index);
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void refreshGroupSpinner(int preferredIndex) {
+        groupIds.clear();
+        groupIds.addAll(database.getKidGroupIds());
+        groupNames.clear();
+        groupNames.addAll(database.getKidGroupNames());
+        selectedGroupId = -1L;
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, groupNames);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        groupSpinner.setAdapter(adapter);
+        if (!groupIds.isEmpty()) {
+            groupSpinner.setSelection(Math.max(0, Math.min(preferredIndex, groupIds.size() - 1)));
+        } else {
+            appList.removeAllViews();
+        }
     }
 
     private void loadLaunchableApps() {
