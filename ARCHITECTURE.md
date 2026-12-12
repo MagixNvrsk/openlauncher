@@ -22,16 +22,17 @@
 
 ## Build and verification status
 
-The preparation branch uses `.github/workflows/kidshome-baseline.yml` (Ubuntu 22.04, JDK 17 for SDK setup and JDK 8 for Gradle). It installs Android platform 29/build-tools 29.0.3, builds the `flavorAtestDebug` APK, runs default-flavor unit tests, and uploads APK/reports. Superseded runs are cancelled by a concurrency group. Baseline verification succeeded in run [#26](https://github.com/MagixNvrsk/openlauncher/actions/runs/49001059858): the nightly debug APK, unit tests and lint task completed; artifact `kidshome-baseline-26` was uploaded. The first KidsHome shell is being compiled in the next CI run.
+The preparation branch uses `.github/workflows/kidshome-baseline.yml` (Ubuntu 22.04, JDK 17 for SDK setup and JDK 8 for Gradle). It installs Android platform 29/build-tools 29.0.3, builds the `flavorAtestDebug` APK, runs default-flavor unit tests, and uploads APK/reports. Superseded runs are cancelled by a concurrency group. Baseline verification succeeded in run [#26](https://github.com/MagixNvrsk/openlauncher/actions/runs/49001059858): the nightly debug APK, unit tests and lint task completed; artifact `kidshome-baseline-26` was uploaded. The first KidsHome shell passed build, unit tests and lint in run [#33](https://github.com/MagixNvrsk/openlauncher/actions/runs/49001989569). The parent PIN/app picker implementation is awaiting its own CI run.
 
 ## Main application flow
 
 - `app/src/main/AndroidManifest.xml`
   - Declares `OnBoardActivity` as the launcher entry point.
-  - `KidsHomeActivity` now owns `MAIN` + `HOME` + `DEFAULT`; the original `HomeActivity` remains available internally as legacy OpenLauncher UI.
+  - `KidsHomeActivity` owns `MAIN` + `HOME` + `DEFAULT`; the original `HomeActivity` remains available internally as legacy OpenLauncher UI.
+  - `KidsParentActivity` is non-exported and is launched by a long-press on the KidsHome title; it gates app approval behind the parent PIN.
   - Declares a narrow `<queries>` intent for `MAIN` + `LAUNCHER` to support app discovery on Android 11+ without `QUERY_ALL_PACKAGES`.
   - Declares legacy settings, app-hiding, onboarding, shortcut and notification components.
-  - Current manifest does not declare `INTERNET` and does not declare package-visibility `<queries>`.
+  - Manifest does not declare `INTERNET`; a narrow launcher `<queries>` declaration is present.
   - Existing permissions include wallpaper, external storage, vibration, status-bar expansion,
     package deletion and write-settings. These must be reviewed and reduced for KidsHome.
 - `activity/HomeActivity.java`
@@ -97,7 +98,7 @@ KidsHome app-group screen is introduced.
     `desktop`, `state`.
   - Persists desktop/dock items, including app intents, groups, actions and widget metadata.
   - Version 2 adds KidsHome tables using additive `CREATE TABLE IF NOT EXISTS` migration; existing `home` layout data is preserved.
-  - `getKidAllowedAppComponents()` exposes only explicitly approved package/activity pairs to the child launcher.
+  - `getKidAllowedAppComponents()` exposes only explicitly approved package/activity pairs to the child launcher.\n  - `ensureKidDefaultGroups()` creates the four starter categories once. Group list/allowlist queries and `replaceKidAllowedAppsForGroup()` support parent app assignment without replacing other categories.
 - `util/BackupHelper.java` — configuration backup/restore.
 - `util/AppSettings.java` — SharedPreferences-backed launcher settings (preference file
   name `app`); includes desktop grid, drawer, search, dock, gestures, themes and appearance.
