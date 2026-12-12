@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="intro_next">Далее</string>
     <!-- Intro -->
     <string name="intro1_text">Лаунчер с открытым исходным кодом с огромным количеством настроек и функций</string>
     <string name="intro1_community">Рабочее окружение от сообщества и для сообщества</string>
