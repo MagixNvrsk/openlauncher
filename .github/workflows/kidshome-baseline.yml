@@ -21,11 +21,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java 8
-        uses: actions/setup-java@v4
+      # Current Android SDK command-line tools require JDK 17.
+      - name: Set up Java 17 for Android SDK
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -33,6 +34,13 @@ jobs:
       - name: Install baseline Android SDK packages
         run: |
           sdkmanager "platform-tools" "platforms;android-29" "build-tools;29.0.3"
+
+      # The upstream project uses Gradle 6.3 / AGP 3.6.3 and must run on Java 8.
+      - name: Set up Java 8 for Gradle
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
 
       - name: Verify Gradle wrapper
         run: |
