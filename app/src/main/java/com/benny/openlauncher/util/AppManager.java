@@ -269,15 +269,19 @@ public class AppManager {
     }
 
     public static List<App> getRemovedApps(List<App> oldApps, List<App> newApps) {
-        List<App> removed = new ArrayList<>();
-        // An empty old list means this is the initial scan, not app removal.
-        if (oldApps == null || oldApps.isEmpty()) return removed;
-        if (newApps == null) {
-            removed.addAll(oldApps);
+        return findRemovedItems(oldApps, newApps);
+    }
+
+    /** Generic implementation is separated so its behavior can be unit-tested without Android objects. */
+    static <T> List<T> findRemovedItems(List<T> oldItems, List<T> newItems) {
+        List<T> removed = new ArrayList<>();
+        if (oldItems == null || oldItems.isEmpty()) return removed;
+        if (newItems == null) {
+            removed.addAll(oldItems);
             return removed;
         }
-        for (App oldApp : oldApps) {
-            if (oldApp != null && !newApps.contains(oldApp)) removed.add(oldApp);
+        for (T oldItem : oldItems) {
+            if (oldItem != null && !newItems.contains(oldItem)) removed.add(oldItem);
         }
         return removed;
     }
