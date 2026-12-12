@@ -101,7 +101,7 @@ public class OnBoardActivity extends Activity {
     private void finishOnboarding() {
         getSharedPreferences("app", Context.MODE_PRIVATE).edit()
                 .putBoolean(getString(R.string.pref_key__show_intro), false).apply();
-        Intent intent = new Intent(this, HomeActivity.class);
+        Intent intent = new Intent(this, KidsHomeActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivity(intent);
         finish();
