@@ -47,10 +47,10 @@ File: `app/src/main/java/com/benny/openlauncher/util/AppManager.java`
 
 ### 4. Build pipeline needs a deterministic baseline job
 
-- Existing CI workflow uses legacy actions versions and the Makefile pipeline, including an artificial dummy unit-test XML fallback.
+- The former CI workflow used deprecated `actions/cache@v2` and `actions/upload-artifact@v2.2.1`; GitHub runner logs confirmed automatic rejection before any project build step. That obsolete workflow has been removed from this preparation branch and replaced by the dedicated baseline workflow.
 - The repository's Gradle wrapper and wrapper JAR are present. The wrapper distribution is Gradle 6.3; AGP 3.6.3 expects a compatible Java 8 toolchain.
 - A dedicated workflow `.github/workflows/kidshome-baseline.yml` has been added on this branch. It pins Ubuntu 20.04, Temurin Java 8, Android platform 29/build-tools 29.0.3, builds `assembleFlavorAtest`, runs the actual unit-test task, and uploads APK/reports.
-- GitHub Actions API still reports zero runs for this branch after the workflow commit. Therefore the workflow has not yet been observed executing and the baseline build is still unverified.
+- GitHub Actions accepted the new workflow and created run #1 (run ID `48973678820`), currently queued at the last check. The legacy CI run failed before checkout/build because its cache and artifact actions were deprecated. Therefore the baseline build is still unverified until the new job completes.
 
 ## Manifest / platform gaps
 
