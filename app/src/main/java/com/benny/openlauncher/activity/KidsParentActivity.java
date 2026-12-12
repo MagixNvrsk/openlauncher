@@ -351,10 +351,12 @@ public final class KidsParentActivity extends Activity {
 
     private void saveCurrentGroup() {
         List<String> selected = new ArrayList<>();
-        for (Map.Entry<String, CheckBox> entry : appChecks.entrySet()) {
-            if (entry.getValue().isChecked()) selected.add(entry.getKey());
+        for (ResolveInfo info : launchableApps) {
+            if (info.activityInfo == null) continue;
+            String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
+            CheckBox check = appChecks.get(component);
+            if (check != null && check.isChecked()) selected.add(component);
         }
-        java.util.Collections.sort(selected);
         database.replaceKidAllowedAppsForGroup(selectedGroupId, selected);
         Toast.makeText(this, "Разрешения сохранены.", Toast.LENGTH_SHORT).show();
     }
