@@ -22,13 +22,14 @@
 
 ## Build and verification status
 
-The preparation branch uses `.github/workflows/kidshome-baseline.yml` (Ubuntu 22.04, JDK 17 for SDK setup and JDK 8 for Gradle). It installs Android platform 29/build-tools 29.0.3, builds the `flavorAtestDebug` APK, runs default-flavor unit tests, and uploads APK/reports. Superseded runs are cancelled by a concurrency group. The baseline build is still **unverified** until the latest run completes successfully; see the branch Actions page.
+The preparation branch uses `.github/workflows/kidshome-baseline.yml` (Ubuntu 22.04, JDK 17 for SDK setup and JDK 8 for Gradle). It installs Android platform 29/build-tools 29.0.3, builds the `flavorAtestDebug` APK, runs default-flavor unit tests, and uploads APK/reports. Superseded runs are cancelled by a concurrency group. Baseline verification succeeded in run [#26](https://github.com/MagixNvrsk/openlauncher/actions/runs/49001059858): the nightly debug APK, unit tests and lint task completed; artifact `kidshome-baseline-26` was uploaded. The first KidsHome shell is being compiled in the next CI run.
 
 ## Main application flow
 
 - `app/src/main/AndroidManifest.xml`
   - Declares `OnBoardActivity` as the launcher entry point.
-  - Declares `HomeActivity` for `MAIN` + `HOME` + `DEFAULT` (the Android home-screen role).
+  - `KidsHomeActivity` now owns `MAIN` + `HOME` + `DEFAULT`; the original `HomeActivity` remains available internally as legacy OpenLauncher UI.
+  - Declares a narrow `<queries>` intent for `MAIN` + `LAUNCHER` to support app discovery on Android 11+ without `QUERY_ALL_PACKAGES`.
   - Declares legacy settings, app-hiding, onboarding, shortcut and notification components.
   - Current manifest does not declare `INTERNET` and does not declare package-visibility `<queries>`.
   - Existing permissions include wallpaper, external storage, vibration, status-bar expansion,
@@ -90,13 +91,13 @@ KidsHome app-group screen is introduced.
 
 - `util/AppManager.java` — PackageManager/LauncherApps discovery, app cache and update listeners.
 - `util/DatabaseHelper.java` — SQLiteOpenHelper for `home.db`.
-  - Current database version: 1.
+  - Current database version: 2.
   - Current table: `home`.
   - Columns: `time` (primary key), `type`, `label`, `x`, `y`, `data`, `page`,
     `desktop`, `state`.
   - Persists desktop/dock items, including app intents, groups, actions and widget metadata.
-  - Current `onUpgrade()` drops and recreates `home`; this destructive behavior must be
-    replaced by versioned, non-destructive migrations before adding KidsHome tables.
+  - Version 2 adds KidsHome tables using additive `CREATE TABLE IF NOT EXISTS` migration; existing `home` layout data is preserved.
+  - `getKidAllowedAppComponents()` exposes only explicitly approved package/activity pairs to the child launcher.
 - `util/BackupHelper.java` — configuration backup/restore.
 - `util/AppSettings.java` — SharedPreferences-backed launcher settings (preference file
   name `app`); includes desktop grid, drawer, search, dock, gestures, themes and appearance.
@@ -184,3 +185,12 @@ not a substitute for the full specification.
 ---
 This document records the inspected upstream-derived baseline. Update it alongside each
 architectural change; do not treat planned KidsHome components as already implemented.
+
+
+## KidsHome implementation status (2026-12-12)
+
+- `activity/KidsHomeActivity.java` is the new HOME entry point. It queries installed launcher activities and renders only exact package/activity pairs present in `kid_allowed_apps`.
+- The first screen shell has three horizontal desktop pages, a 4×5 cell layout per page, a five-slot fixed dock placeholder, and an explicit “Назначить главным” action. Android 10+ uses `RoleManager.ROLE_HOME`; older supported versions open system Home settings where available.
+- The empty state intentionally shows no installed apps until a parent approval flow exists. The dock is not functional yet.
+- Current platform baseline remains `minSdk 17`, `compileSdk/targetSdk 29`; the required `minSdk 13` and `targetSdk 35` migration is not complete. Do not claim API 13–35 support.
+- Security milestone still outstanding: parent PIN/settings and all configuration screens must be implemented before the launcher can be considered a child-safe restricted environment.
