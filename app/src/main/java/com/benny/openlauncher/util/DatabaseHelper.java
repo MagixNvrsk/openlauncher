@@ -293,7 +293,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("day", day);
         values.put("package_name", packageName);
-        values.put("used_seconds", seconds);
+        values.put("used_seconds", 0);
         db.insertWithOnConflict("kid_usage_daily", null, values, SQLiteDatabase.CONFLICT_IGNORE);
         db.execSQL("UPDATE kid_usage_daily SET used_seconds = used_seconds + ? WHERE day = ? AND package_name = ?",
                 new Object[]{seconds, day, packageName});
