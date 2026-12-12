@@ -8,8 +8,10 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
@@ -42,6 +44,7 @@ public final class KidsParentActivity extends Activity {
     private DatabaseHelper database;
     private Spinner groupSpinner;
     private LinearLayout appList;
+    private EditText searchInput;
     private final List<Long> groupIds = new ArrayList<>();
     private final List<String> groupNames = new ArrayList<>();
     private final Map<String, CheckBox> appChecks = new HashMap<>();
@@ -256,6 +259,13 @@ public final class KidsParentActivity extends Activity {
         help.setPadding(0, dp(10), 0, dp(10));
         root.addView(help);
 
+        searchInput = new EditText(this);
+        searchInput.setSingleLine(true);
+        searchInput.setTextSize(17);
+        searchInput.setHint("Поиск приложения");
+        root.addView(searchInput, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
+
         ScrollView scroll = new ScrollView(this);
         appList = new LinearLayout(this);
         appList.setOrientation(LinearLayout.VERTICAL);
@@ -282,10 +292,18 @@ public final class KidsParentActivity extends Activity {
         groupSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view,
                                                   int position, long id) {
+                if (selectedGroupId != -1L) saveCurrentGroup();
                 selectedGroupId = groupIds.get(position);
                 populateAppList();
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                populateAppList();
+            }
+            @Override public void afterTextChanged(Editable s) { }
         });
         groupSpinner.setSelection(0);
     }
@@ -308,11 +326,15 @@ public final class KidsParentActivity extends Activity {
         appChecks.clear();
         Set<String> approved = new HashSet<>(
                 database.getKidAllowedAppComponentsForGroup(selectedGroupId));
+        String filter = searchInput == null ? "" : searchInput.getText().toString()
+                .trim().toLowerCase(java.util.Locale.getDefault());
         for (ResolveInfo info : launchableApps) {
             if (info.activityInfo == null) continue;
+            CharSequence appLabel = info.loadLabel(getPackageManager());
+            if (!appLabel.toString().toLowerCase(java.util.Locale.getDefault()).contains(filter)) continue;
             final String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
             CheckBox check = new CheckBox(this);
-            check.setText(info.loadLabel(getPackageManager()));
+            check.setText(appLabel);
             check.setTextSize(17);
             check.setMinHeight(dp(52));
             check.setCompoundDrawablePadding(dp(10));
