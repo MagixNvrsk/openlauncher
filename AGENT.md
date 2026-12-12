@@ -38,7 +38,7 @@
 - Preparation branch has non-destructive SQLite v2 migration and the original OpenLauncher layout is retained.
 - CI baseline run #26 succeeded: debug APK, unit tests and lint task; artifact kidshome-baseline-26 is available from GitHub Actions.
 - KidsHomeActivity is now the HOME entry point. It displays only explicitly allowlisted package/activity components, has three horizontal pages with a 4×5 grid, a five-slot dock shell and a HOME-role/settings action.
-- `KidsParentActivity` is registered as a non-exported activity and opened by long-pressing the KidsHome title. First entry creates a four-digit PIN; later entries verify it. PIN storage uses a random salt + SHA-256 digest in private SharedPreferences; five failed attempts trigger a 30-second in-memory lockout.
+- `KidsParentActivity` is registered as a non-exported activity and opened by long-pressing the KidsHome title. First entry creates a four-digit PIN; later entries verify it. PIN storage uses a random salt + SHA-256 digest in private SharedPreferences; five failed attempts trigger a persisted 30-second lockout.
 - Parent app picker creates the four default groups once (Игры, Программы, Обучение, Творчество), lists launchable apps, and saves exact package/activity approvals into `kid_allowed_apps` for the selected group. Saving one group preserves the others; a component assigned to another group is moved because the registry has a unique component key.
 - KidsHome refreshes its allowlist when returning from parent settings. With an empty allowlist, the child desktop intentionally shows no apps.
 - Parent PIN/app approval code is implemented but awaits the current CI run and device testing. PIN recovery/change UI and custom group management are not implemented.
