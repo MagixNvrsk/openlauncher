@@ -55,6 +55,11 @@
             android:taskAffinity=""
             android:windowSoftInputMode="adjustNothing" />
         <activity
+            android:name="com.benny.openlauncher.activity.KidsParentActivity"
+            android:exported="false"
+            android:label="Родительские настройки"
+            android:theme="@style/NormalActivity.Light" />
+        <activity
             android:name="com.benny.openlauncher.activity.KidsHomeActivity"
             android:label="@string/app_name"
             android:launchMode="singleTask"
