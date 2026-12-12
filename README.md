@@ -1,3 +1,20 @@
+# KidsHome — child-friendly Android launcher
+
+This repository is being adapted into **KidsHome**, a child-focused Android home screen with parent-approved apps, a persistent five-slot dock, time limits, and parent-protected settings. The approved requirements are in [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md); implementation rules and current stage are in [AGENT.md](AGENT.md).
+
+## Current development status
+
+- [x] Preparation branch and non-destructive SQLite migration.
+- [x] CI baseline: debug APK, unit tests and lint task complete successfully (run [#26](https://github.com/MagixNvrsk/openlauncher/actions/runs/49001059858)).
+- [x] First child HOME shell added on `kids-home/preparation`: HOME intent filter, Android 11+ launcher query visibility, allowlist-only app tiles, three horizontal pages and five-slot dock shell.
+- [ ] Parent setup, app approval UI and group assignment.
+- [ ] Usage tracking, limits, wallpapers/themes, calls and SMS.
+- [ ] API 13–35 compatibility migration and device testing.
+
+**Important:** The current branch is an early development build, not a finished parental-control launcher. The dock entries are visual placeholders, and apps cannot yet be approved from the UI. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
+
+---
+
 ![graphic](https://raw.githubusercontent.com/OpenLauncherTeam/openlauncher/master/fastlane/metadata/android/en-US/images/featureGraphic.png)
 
 ### Project discontinued
