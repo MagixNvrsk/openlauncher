@@ -303,14 +303,14 @@ public final class KidsParentActivity extends Activity {
                                                   int position, long id) {
                 if (selectedGroupId != -1L) saveCurrentGroup();
                 selectedGroupId = groupIds.get(position);
-                populateAppList();
+                populateAppList(false);
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
         });
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                populateAppList();
+                populateAppList(true);
             }
             @Override public void afterTextChanged(Editable s) { }
         });
@@ -454,7 +454,13 @@ public final class KidsParentActivity extends Activity {
         });
     }
 
-    private void populateAppList() {
+    private void populateAppList(boolean preservePending) {
+        Map<String, Boolean> pending = new HashMap<>();
+        if (preservePending) {
+            for (Map.Entry<String, CheckBox> entry : appChecks.entrySet()) {
+                pending.put(entry.getKey(), entry.getValue().isChecked());
+            }
+        }
         appList.removeAllViews();
         appChecks.clear();
         Set<String> approved = new HashSet<>(
@@ -476,7 +482,8 @@ public final class KidsParentActivity extends Activity {
                 check.setCompoundDrawablesWithIntrinsicBounds(
                         info.loadIcon(getPackageManager()), null, null, null);
             } catch (RuntimeException ignored) { }
-            check.setChecked(approved.contains(component));
+            check.setChecked(pending.containsKey(component)
+                    ? pending.get(component) : approved.contains(component));
             appChecks.put(component, check);
             if (matchesFilter) {
                 appList.addView(check, new LinearLayout.LayoutParams(
