@@ -22,12 +22,7 @@
 
 ## Build and verification status
 
-The repository contains a CI workflow at `.github/workflows/build-android-project.yml`.
-It runs `make clean all` on pushes and pull requests using Java 8. The Makefile builds
-lint, unit tests and APK variants, copies APKs to `dist/`, and inspects package
-metadata with `aapt`.
-
-At inspection time, GitHub Actions reported zero workflow runs, including after the preparation-branch documentation commit. The workflow file exists, but no CI execution has been observed. The pristine baseline APK build and installation therefore remain **unverified**. Do not start functional changes until a baseline build is obtained through a working CI runner or local Android SDK environment.
+The preparation branch uses `.github/workflows/kidshome-baseline.yml` (Ubuntu 22.04, JDK 17 for SDK setup and JDK 8 for Gradle). It installs Android platform 29/build-tools 29.0.3, builds the `flavorAtestDebug` APK, runs default-flavor unit tests, and uploads APK/reports. Superseded runs are cancelled by a concurrency group. The baseline build is still **unverified** until the latest run completes successfully; see the branch Actions page.
 
 ## Main application flow
 
@@ -139,7 +134,8 @@ existing adult preference screens should not remain reachable by the child.
 - `receivers/DeviceAdminReceiver.java` — device-admin integration.
 - `util/Tool.java`, `viewutil/DialogHelper.java` — shared utilities/dialogs.
 - `activity/OnBoardActivity.java`, `AutoFinishActivity.java`, `MoreInfoActivity.java`
-  — onboarding, helper and information activities.
+  — onboarding, helper and information activities. Onboarding now uses platform views rather than the unavailable `material-intro-screen` artifact.
+- `in/championswimmer/sfg/lib/` — Apache-2.0 gesture detector source is vendored into the app because the legacy JitPack binary is unavailable; its license is retained under `app/src/main/assets/licenses/`.
 
 ## KidsHome implementation notes
 
@@ -182,7 +178,7 @@ not a substitute for the full specification.
 - Gradle module: `app/build.gradle`
 - Root Gradle versions: `build.gradle`
 - Wrapper: `gradle/wrapper/gradle-wrapper.properties`
-- CI: `.github/workflows/build-android-project.yml`
+- CI: `.github/workflows/kidshome-baseline.yml`
 - Build orchestration: `Makefile`
 
 ---
