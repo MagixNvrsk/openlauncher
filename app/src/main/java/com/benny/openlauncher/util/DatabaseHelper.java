@@ -48,23 +48,35 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 1);
+        super(c, DATABASE_HOME, null, 2);
         _db = getWritableDatabase();
         _context = c;
     }
 
     public void onCreate(SQLiteDatabase db) {
         db.execSQL(SQL_CREATE);
+        createKidsHomeTables(db);
     }
 
+    /** Schema upgrades are additive; the existing launcher layout must never be dropped. */
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // discard the data and start over
-        db.execSQL(SQL_DELETE + TABLE_HOME);
-        onCreate(db);
+        if (oldVersion < 2) {
+            createKidsHomeTables(db);
+        }
     }
 
+    @Override
     public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        onUpgrade(db, oldVersion, newVersion);
+        Log.w(getClass().getName(), "Database downgrade requested; preserving existing tables.");
+    }
+
+    private void createKidsHomeTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, icon TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_allowed_apps (package_name TEXT NOT NULL, activity_name TEXT NOT NULL, group_id INTEGER, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, activity_name), FOREIGN KEY(group_id) REFERENCES kid_groups(id) ON DELETE SET NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_time_limits (id INTEGER PRIMARY KEY AUTOINCREMENT, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, daily_minutes INTEGER NOT NULL, schedule_json TEXT, UNIQUE(scope_type, scope_id))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_usage_daily (day TEXT NOT NULL, package_name TEXT NOT NULL, used_seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, package_name))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_phone_log (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, phone_number TEXT NOT NULL, event_time INTEGER NOT NULL, direction TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_contact_rules (phone_number TEXT PRIMARY KEY, display_name TEXT, rule_type TEXT NOT NULL)");
     }
 
     public void createItem(Item item, int page, Definitions.ItemPosition itemPosition) {
