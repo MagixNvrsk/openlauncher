@@ -15,7 +15,7 @@ permissions:
 jobs:
   baseline:
     name: Verify upstream Android baseline
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - name: Checkout
