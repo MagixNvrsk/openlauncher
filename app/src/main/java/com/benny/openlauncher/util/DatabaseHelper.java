@@ -70,6 +70,22 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         Log.w(getClass().getName(), "Database downgrade requested; preserving existing tables.");
     }
 
+    /** Returns the explicitly approved launcher components. Unapproved apps stay hidden. */
+    public List<String> getKidAllowedAppComponents() {
+        List<String> components = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT package_name, activity_name FROM kid_allowed_apps ORDER BY position ASC",
+                null);
+        try {
+            while (cursor.moveToNext()) {
+                components.add(cursor.getString(0) + "/" + cursor.getString(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return components;
+    }
+
     private void createKidsHomeTables(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, icon TEXT)");
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_allowed_apps (package_name TEXT NOT NULL, activity_name TEXT NOT NULL, group_id INTEGER, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, activity_name), FOREIGN KEY(group_id) REFERENCES kid_groups(id) ON DELETE SET NULL)");
