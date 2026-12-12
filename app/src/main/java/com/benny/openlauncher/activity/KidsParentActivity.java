@@ -55,6 +55,9 @@ public final class KidsParentActivity extends Activity {
         super.onCreate(state);
         database = new DatabaseHelper(this);
         database.ensureKidDefaultGroups();
+        SharedPreferences security = getSharedPreferences(PREFS, MODE_PRIVATE);
+        failedAttempts = security.getInt("failed_attempts", 0);
+        lockUntil = security.getLong("pin_lock_until", 0L);
         if (hasPin()) {
             showPinDialog(false);
         } else {
@@ -112,6 +115,11 @@ public final class KidsParentActivity extends Activity {
                             }
                             if (matchesPin(value)) {
                                 failedAttempts = 0;
+                                lockUntil = 0L;
+                                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                        .putInt("failed_attempts", 0)
+                                        .putLong("pin_lock_until", 0L)
+                                        .apply();
                                 dialog.dismiss();
                                 showParentSettings();
                             } else {
@@ -125,6 +133,10 @@ public final class KidsParentActivity extends Activity {
                                             "Слишком много попыток. Блокировка на 30 секунд.",
                                             Toast.LENGTH_LONG).show();
                                 }
+                                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                        .putInt("failed_attempts", failedAttempts)
+                                        .putLong("pin_lock_until", lockUntil)
+                                        .apply();
                             }
                         }
                     }
