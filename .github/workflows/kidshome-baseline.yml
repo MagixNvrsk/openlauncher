@@ -1,0 +1,63 @@
+name: KidsHome baseline verification
+
+on:
+  push:
+    branches:
+      - kids-home/preparation
+  pull_request:
+    branches:
+      - kids-home/preparation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Verify upstream Android baseline
+    runs-on: ubuntu-20.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install baseline Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-29" "build-tools;29.0.3"
+
+      - name: Verify Gradle wrapper
+        run: |
+          test -f gradle/wrapper/gradle-wrapper.jar
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace clean assembleFlavorAtest
+
+      - name: Run unit tests
+        run: ./gradlew --no-daemon --stacktrace testFlavorDefaultDebugUnitTest
+
+      - name: Run Android lint
+        run: ./gradlew --no-daemon --stacktrace lintFlavorDefaultDebug
+        continue-on-error: true
+
+      - name: Upload APK and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidshome-baseline-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/reports/**
+            app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 14
