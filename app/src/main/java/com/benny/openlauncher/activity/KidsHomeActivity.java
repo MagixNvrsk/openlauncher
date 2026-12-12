@@ -27,8 +27,10 @@ import com.benny.openlauncher.model.App;
 import com.benny.openlauncher.util.DatabaseHelper;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,7 +44,17 @@ public final class KidsHomeActivity extends Activity {
     private static final int PAGE_CAPACITY = COLUMNS * ROWS;
     private static final int PAGE_COUNT = 3;
 
-    private final List<ResolveInfo> approvedApps = new ArrayList<>();
+    private static final class KidAppEntry {
+        final String groupName;
+        final ResolveInfo resolveInfo;
+
+        KidAppEntry(String groupName, ResolveInfo resolveInfo) {
+            this.groupName = groupName;
+            this.resolveInfo = resolveInfo;
+        }
+    }
+
+    private final List<KidAppEntry> approvedApps = new ArrayList<>();
     private DatabaseHelper database;
 
     @Override
@@ -72,14 +84,25 @@ public final class KidsHomeActivity extends Activity {
     }
 
     private void loadApprovedApps() {
-        Set<String> approved = new HashSet<>(database.getKidAllowedAppComponents());
+        approvedApps.clear();
+        Map<String, ResolveInfo> launchablesByComponent = new HashMap<>();
         Intent query = new Intent(Intent.ACTION_MAIN);
         query.addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> launchables = getPackageManager().queryIntentActivities(query, 0);
         for (ResolveInfo info : launchables) {
             if (info.activityInfo == null) continue;
             String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
-            if (approved.contains(component)) approvedApps.add(info);
+            launchablesByComponent.put(component, info);
+        }
+
+        List<Long> groupIds = database.getKidGroupIds();
+        List<String> groupNames = database.getKidGroupNames();
+        for (int i = 0; i < groupIds.size() && i < groupNames.size(); i++) {
+            List<String> components = database.getKidAllowedAppComponentsForGroup(groupIds.get(i));
+            for (String component : components) {
+                ResolveInfo info = launchablesByComponent.get(component);
+                if (info != null) approvedApps.add(new KidAppEntry(groupNames.get(i), info));
+            }
         }
     }
 
@@ -127,7 +150,6 @@ public final class KidsHomeActivity extends Activity {
             root.addView(empty, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         } else {
-            ScrollView vertical = new ScrollView(this);
             HorizontalScrollView horizontal = new HorizontalScrollView(this);
             horizontal.setHorizontalScrollBarEnabled(false);
             horizontal.setFillViewport(false);
@@ -137,11 +159,10 @@ public final class KidsHomeActivity extends Activity {
             for (int page = 0; page < PAGE_COUNT; page++) {
                 pages.addView(createPage(page, pageWidth),
                         new LinearLayout.LayoutParams(pageWidth,
-                                LinearLayout.LayoutParams.WRAP_CONTENT));
+                                LinearLayout.LayoutParams.MATCH_PARENT));
             }
             horizontal.addView(pages);
-            vertical.addView(horizontal);
-            root.addView(vertical, new LinearLayout.LayoutParams(
+            root.addView(horizontal, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         }
 
@@ -150,22 +171,40 @@ public final class KidsHomeActivity extends Activity {
     }
 
     private View createPage(int page, int pageWidth) {
-        GridLayout grid = new GridLayout(this);
-        grid.setColumnCount(COLUMNS);
-        grid.setRowCount(ROWS);
-        grid.setPadding(dp(8), dp(12), dp(8), dp(12));
+        LinearLayout pageContent = new LinearLayout(this);
+        pageContent.setOrientation(LinearLayout.VERTICAL);
+        pageContent.setPadding(dp(8), dp(10), dp(8), dp(12));
+        int first = page * PAGE_CAPACITY;
+        int last = Math.min(approvedApps.size(), first + PAGE_CAPACITY);
         int cellWidth = Math.max(dp(72), (pageWidth - dp(16)) / COLUMNS);
-        for (int cell = 0; cell < PAGE_CAPACITY; cell++) {
-            int index = page * PAGE_CAPACITY + cell;
-            View tile = index < approvedApps.size()
-                    ? createAppTile(approvedApps.get(index)) : new View(this);
+
+        String activeGroup = null;
+        GridLayout groupGrid = null;
+        for (int index = first; index < last; index++) {
+            KidAppEntry entry = approvedApps.get(index);
+            if (!entry.groupName.equals(activeGroup)) {
+                activeGroup = entry.groupName;
+                TextView groupTitle = new TextView(this);
+                groupTitle.setText(activeGroup);
+                groupTitle.setTextColor(Color.rgb(38, 54, 83));
+                groupTitle.setTextSize(20);
+                groupTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                groupTitle.setPadding(dp(8), dp(8), dp(8), dp(4));
+                pageContent.addView(groupTitle);
+
+                groupGrid = new GridLayout(this);
+                groupGrid.setColumnCount(COLUMNS);
+                groupGrid.setPadding(0, 0, 0, dp(8));
+                pageContent.addView(groupGrid);
+            }
+
             GridLayout.LayoutParams params = new GridLayout.LayoutParams();
             params.width = cellWidth;
             params.height = dp(124);
             params.setGravity(Gravity.CENTER);
-            grid.addView(tile, params);
+            groupGrid.addView(createAppTile(entry.resolveInfo), params);
         }
-        return grid;
+        return pageContent;
     }
 
     private View createAppTile(final ResolveInfo info) {
