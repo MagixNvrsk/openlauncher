@@ -68,7 +68,7 @@ public class OnBoardActivity extends Activity {
         skip.setText(android.R.string.cancel);
         skip.setOnClickListener(v -> finishOnboarding());
         next = new Button(this);
-        next.setText(android.R.string.next);
+        next.setText(R.string.intro_next);
         next.setOnClickListener(v -> {
             if (page == images.length - 1) finishOnboarding();
             else { page++; renderPage(); }
@@ -85,7 +85,7 @@ public class OnBoardActivity extends Activity {
         image.setImageResource(images[page] == 0 ? R.mipmap.ic_launcher : images[page]);
         title.setText(titles[page]);
         description.setText(descriptions[page]);
-        next.setText(page == images.length - 1 ? android.R.string.ok : android.R.string.next);
+        next.setText(page == images.length - 1 ? android.R.string.ok : R.string.intro_next);
     }
 
     private int dp(int value) {
