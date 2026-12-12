@@ -11,7 +11,7 @@ This repository is being adapted into **KidsHome**, a child-focused Android home
 - [ ] Usage tracking, limits, wallpapers/themes, calls and SMS.
 - [ ] API 13–35 compatibility migration and device testing.
 
-**Important:** The current branch is an early development build, not a finished parental-control launcher. Parent PIN/app approval, app search and grouped child screens are now implemented, but time limits, editable group management, functional dock actions, calls/SMS and OS-level lock-down are not. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
+**Important:** The current branch is an early development build, not a finished parental-control launcher. Parent PIN/app approval, app search and grouped child screens are now implemented, but time limits, functional dock actions, calls/SMS and OS-level lock-down are not. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
 
 ---
 
