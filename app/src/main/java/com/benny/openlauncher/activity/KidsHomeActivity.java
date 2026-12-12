@@ -54,6 +54,16 @@ public final class KidsHomeActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (database != null) {
+            approvedApps.clear();
+            loadApprovedApps();
+            setContentView(createContent());
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (database != null) {
             database.close();
