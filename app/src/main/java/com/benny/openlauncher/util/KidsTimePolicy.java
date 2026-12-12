@@ -52,8 +52,8 @@ public final class KidsTimePolicy {
     }
 
     private static boolean isExhausted(Limit limit, int usedSeconds, int minuteOfDay) {
+        if (!isAllowedBySchedule(limit.schedule, minuteOfDay)) return true;
         return limit.dailyMinutes > 0
-                && isAllowedBySchedule(limit.schedule, minuteOfDay)
                 && Math.max(0, usedSeconds) >= limit.dailyMinutes * 60L;
     }
 
