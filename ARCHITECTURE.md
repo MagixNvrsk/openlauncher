@@ -10,8 +10,8 @@
 - Module: `app`
 - Application ID / manifest package: `com.benny.openlauncher`
 - Root Java package: `com.benny.openlauncher`
-- `compileSdkVersion`: 29
-- `targetSdkVersion`: 29 (module sets target to `version_compileSdk`)
+- `compileSdkVersion`: 29 (baseline; KidsHome target requires upgrading compile SDK to 35)
+- `targetSdkVersion`: 29 (module sets target to `version_compileSdk`; target 35 is a KidsHome requirement, not the current baseline)
 - `minSdkVersion`: 17 (Android 4.2)
 - Android Gradle Plugin: 3.6.3
 - Gradle wrapper: 6.3
@@ -27,11 +27,7 @@ It runs `make clean all` on pushes and pull requests using Java 8. The Makefile 
 lint, unit tests and APK variants, copies APKs to `dist/`, and inspects package
 metadata with `aapt`.
 
-At the time this file was written, the Actions API reported no workflow runs for
-this repository. Therefore the pristine baseline APK build and installation have
-**not yet been verified**. An architecture-only commit on the preparation branch
-will trigger the existing push workflow; its result must be checked before code
-changes begin.
+At inspection time, GitHub Actions reported zero workflow runs, including after the preparation-branch documentation commit. The workflow file exists, but no CI execution has been observed. The pristine baseline APK build and installation therefore remain **unverified**. Do not start functional changes until a baseline build is obtained through a working CI runner or local Android SDK environment.
 
 ## Main application flow
 
@@ -147,6 +143,13 @@ existing adult preference screens should not remain reachable by the child.
 
 ## KidsHome implementation notes
 
+The complete, user-approved product requirements are recorded in `KIDSHOME_SPEC.md`.
+That specification is the acceptance authority for product behavior, API compatibility,
+privacy, staged implementation and testing. This architecture document is a technical map,
+not a substitute for the full specification.
+
+
+
 1. Preserve `HomeActivity` as the HOME activity until the child-safe replacement is proven;
    preserve its MAIN/HOME/DEFAULT filter.
 2. Keep desktop paging, CellContainer grid, drag/drop and current item rendering as the
@@ -156,15 +159,19 @@ existing adult preference screens should not remain reachable by the child.
 4. Implement schema migrations before any new SQLite tables; never drop the existing home
    layout on upgrade.
 5. API 30+ package discovery needs explicit `<queries>` for MAIN/LAUNCHER.
-6. `UsageStatsManager` is available from API 21; older supported APIs require a separate
-   foreground-task tracker and must guard deprecated/unavailable APIs.
-7. Requested API 13 compatibility conflicts with current `minSdkVersion 17` and must be
-   resolved deliberately. Lowering minSdk alone is insufficient because current code and
-   dependencies may reference APIs unavailable on API 13.
+6. `UsageStatsManager` is available from API 21; API 13–20 require the specified legacy
+   launch registration + `ActivityManager` polling tracker, with a 1-second service interval
+   and screen-off pause handling.
+7. Required target is minSdk 13 / targetSdk 35 in one Java build. The current baseline is
+   minSdk 17 / compileSdk 29 / targetSdk 29. This is a substantial compatibility migration:
+   upgrade compile SDK and target, audit every dependency and API reference, and hide or
+   degrade unavailable features without crashes. API 29+ should request ROLE_HOME where
+   supported; API 24+ may offer ROLE_CALL_SCREENING.
 8. Runtime permissions for contacts, calls and SMS should be requested only when the parent
    enables the corresponding feature, with an explanatory pre-permission screen.
 9. Keep `INTERNET` absent; check merged manifest and all product flavors during verification.
-10. No Kotlin migration is planned; no new network dependencies are planned.
+10. Keep Java. Prefer platform APIs and avoid third-party dependencies except those proven
+    necessary for API 13 compatibility. No network dependencies, ads, analytics or telemetry.
 
 ## Key resource locations
 
