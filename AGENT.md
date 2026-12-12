@@ -1,0 +1,53 @@
+# AGENT.md — KidsHome implementation instructions
+
+## Source of truth
+- Follow KIDSHOME_SPEC.md. It is the product owner's approved specification.
+- Keep Java only. Do not introduce Kotlin, AndroidX, internet access, advertising, analytics, telemetry, or unnecessary SDKs.
+- Work only on branch kids-home/preparation. Never push to or merge into master without explicit instruction.
+- Preserve the original OpenLauncher database and user data. SQLite migrations must be additive and tested.
+- Do not claim a feature, API level, security boundary, build, or test is complete unless it has been implemented and verified.
+
+## Product safety
+- The child desktop must show only exact package/activity components explicitly approved by a parent.
+- Newly installed applications remain hidden until approval.
+- Parent configuration, app approval, groups, themes, wallpapers, time limits, contacts, calls and SMS must be protected by the parent PIN.
+- Do not expose a child-facing path into unrestricted launcher settings or the legacy app drawer.
+- The system status bar and notification shade cannot be reliably locked by an ordinary launcher; document this limitation and recommend Android Screen Pinning.
+- Dock buttons must not be presented as working until their actions exist.
+- API limitations must degrade safely and be documented; never pretend older Android releases support newer platform roles/services.
+
+## Platform requirements
+- Final target: minSdk 13, targetSdk 35, Java.
+- Current upstream baseline is minSdk 17 / compileSdk 29 / targetSdk 29. This is not yet compliant.
+- Upgrade Gradle/Android Gradle Plugin/SDK in a controlled compatibility step. Keep a working CI build at each step.
+- API 21+ UsageStatsManager; API 13–20 legacy tracking.
+- API 24+ CallScreeningService; API 29+ RoleManager.
+- API 30+ package visibility via narrow MAIN/LAUNCHER queries; never use QUERY_ALL_PACKAGES.
+- Do not add INTERNET permission.
+
+## Implementation stages
+1. HOME/ROLE_HOME, 1–3 desktop pages, configurable grid, fixed five-slot dock.
+2. App registry, parent approval picker, default/custom groups, icon caching and launch.
+3. Usage tracking, schedules, daily limits, friendly blocking and statistics.
+4. Boys/girls themes, six built-in wallpapers, gallery wallpaper selection and animations.
+5. Allowed contacts, calls, SMS, white/black lists and API-specific blocking behavior.
+6. Parent PIN, first-run wizard, parent settings, rate limiting for failed PIN attempts.
+7. Device/API compatibility tests, migration tests, security review and release APK.
+
+## Current implementation state
+- Preparation branch has non-destructive SQLite v2 migration and the original OpenLauncher layout is retained.
+- CI baseline run #26 succeeded: debug APK, unit tests and lint task; artifact kidshome-baseline-26 is available from GitHub Actions.
+- KidsHomeActivity is now the HOME entry point. It displays only explicitly allowlisted package/activity components, has three horizontal pages with a 4×5 grid, a five-slot dock shell and a HOME-role/settings action.
+- Parent approval UI and default group assignment are not implemented. With an empty allowlist, the child desktop intentionally shows no apps.
+- Dock entries are visual placeholders, not functional call/SMS/camera/photos screens.
+- The first KidsHome shell change is being verified by CI run #29. Do not treat it as verified until that run succeeds.
+- minSdk 17 / compileSdk 29 / targetSdk 29 remain unchanged. The final API 13–35 requirement is outstanding.
+
+## Required workflow for every change
+1. Read the relevant source and current branch version before editing.
+2. Make a narrow change with a descriptive commit on kids-home/preparation.
+3. Run the GitHub Actions workflow and inspect the actual job result and logs.
+4. Fix compile/test/lint regressions before starting the next dependent stage.
+5. Update README.md and ARCHITECTURE.md when implementation status or architecture changes.
+6. Add tests for pure logic and migration behavior where possible. Device-only behavior must be marked unverified until tested on a device/emulator.
+7. Report exact commit/run links and clearly distinguish implemented, CI-verified, and device-verified work.
