@@ -1,0 +1,331 @@
+package com.benny.openlauncher.activity;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.benny.openlauncher.util.DatabaseHelper;
+
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** PIN-protected first parent screen: approve launcher apps and assign them to a category. */
+public final class KidsParentActivity extends Activity {
+    private static final String PREFS = "kid_parent_security";
+    private static final String KEY_SALT = "pin_salt";
+    private static final String KEY_HASH = "pin_hash";
+
+    private DatabaseHelper database;
+    private Spinner groupSpinner;
+    private LinearLayout appList;
+    private final List<Long> groupIds = new ArrayList<>();
+    private final List<String> groupNames = new ArrayList<>();
+    private final Map<String, CheckBox> appChecks = new HashMap<>();
+    private final List<ResolveInfo> launchableApps = new ArrayList<>();
+    private long selectedGroupId = -1;
+    private int failedAttempts;
+    private long lockUntil;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        database = new DatabaseHelper(this);
+        database.ensureKidDefaultGroups();
+        if (hasPin()) {
+            showPinDialog(false);
+        } else {
+            showPinDialog(true);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (database != null) database.close();
+        super.onDestroy();
+    }
+
+    private boolean hasPin() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).contains(KEY_HASH);
+    }
+
+    private void showPinDialog(final boolean setup) {
+        final EditText pinInput = new EditText(this);
+        pinInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        pinInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        pinInput.setGravity(Gravity.CENTER);
+        pinInput.setTextSize(26);
+        pinInput.setHint(setup ? "Придумайте PIN из 4 цифр" : "Введите родительский PIN");
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(setup ? "Защита настроек" : "Родительский режим")
+                .setMessage(setup ? "Этот код будет открывать родительские настройки." :
+                        "Доступ к настройкам есть только у родителей.")
+                .setView(pinInput)
+                .setCancelable(false)
+                .setPositiveButton(setup ? "Продолжить" : "Войти", null)
+                .setNegativeButton(setup ? "Отмена" : "Выход", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { finish(); }
+                }).create();
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override public void onShow(DialogInterface d) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        String value = pinInput.getText().toString();
+                        if (value.length() != 4) {
+                            pinInput.setError("Нужно ровно 4 цифры");
+                            return;
+                        }
+                        if (setup) {
+                            dialog.dismiss();
+                            confirmNewPin(value);
+                        } else {
+                            long now = System.currentTimeMillis();
+                            if (now < lockUntil) {
+                                long seconds = Math.max(1, (lockUntil - now + 999) / 1000);
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Попробуйте через " + seconds + " сек.", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            if (matchesPin(value)) {
+                                failedAttempts = 0;
+                                dialog.dismiss();
+                                showParentSettings();
+                            } else {
+                                failedAttempts++;
+                                pinInput.setText("");
+                                pinInput.setError("Неверный PIN");
+                                if (failedAttempts >= 5) {
+                                    failedAttempts = 0;
+                                    lockUntil = System.currentTimeMillis() + 30000L;
+                                    Toast.makeText(KidsParentActivity.this,
+                                            "Слишком много попыток. Блокировка на 30 секунд.",
+                                            Toast.LENGTH_LONG).show();
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        dialog.show();
+    }
+
+    private void confirmNewPin(final String firstPin) {
+        final EditText confirm = new EditText(this);
+        confirm.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        confirm.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        confirm.setGravity(Gravity.CENTER);
+        confirm.setTextSize(26);
+        new AlertDialog.Builder(this)
+                .setTitle("Повторите PIN")
+                .setMessage("Введите тот же код ещё раз.")
+                .setView(confirm)
+                .setCancelable(false)
+                .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        String second = confirm.getText().toString();
+                        if (!firstPin.equals(second)) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Коды не совпали. Начните настройку заново.",
+                                    Toast.LENGTH_LONG).show();
+                            showPinDialog(true);
+                            return;
+                        }
+                        savePin(firstPin);
+                        showParentSettings();
+                    }
+                })
+                .setNegativeButton("Отмена", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { finish(); }
+                }).show();
+    }
+
+    private void savePin(String pin) {
+        byte[] salt = new byte[16];
+        new SecureRandom().nextBytes(salt);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_SALT, toHex(salt))
+                .putString(KEY_HASH, hash(pin, salt))
+                .apply();
+    }
+
+    private boolean matchesPin(String pin) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String saltText = prefs.getString(KEY_SALT, "");
+        String expected = prefs.getString(KEY_HASH, "");
+        if (saltText.length() != 32 || expected.length() == 0) return false;
+        byte[] salt = fromHex(saltText);
+        return expected.equals(hash(pin, salt));
+    }
+
+    private String hash(String pin, byte[] salt) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(salt);
+            byte[] result = digest.digest(pin.getBytes("UTF-8"));
+            return toHex(result);
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private String toHex(byte[] bytes) {
+        StringBuilder out = new StringBuilder();
+        for (byte value : bytes) out.append(String.format(java.util.Locale.US, "%02x", value & 0xff));
+        return out.toString();
+    }
+
+    private byte[] fromHex(String value) {
+        byte[] bytes = new byte[value.length() / 2];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) Integer.parseInt(value.substring(i * 2, i * 2 + 2), 16);
+        }
+        return bytes;
+    }
+
+    private void showParentSettings() {
+        groupIds.clear();
+        groupIds.addAll(database.getKidGroupIds());
+        groupNames.clear();
+        groupNames.addAll(database.getKidGroupNames());
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(12));
+        root.setBackgroundColor(0xfff4f7ff);
+
+        TextView heading = new TextView(this);
+        heading.setText("Разрешённые приложения");
+        heading.setTextSize(23);
+        heading.setTextColor(0xff263653);
+        heading.setPadding(0, 0, 0, dp(12));
+        root.addView(heading);
+
+        TextView groupLabel = new TextView(this);
+        groupLabel.setText("Группа");
+        groupLabel.setTextSize(17);
+        root.addView(groupLabel);
+
+        groupSpinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, groupNames);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        groupSpinner.setAdapter(adapter);
+        root.addView(groupSpinner);
+
+        TextView help = new TextView(this);
+        help.setText("Отметьте приложения, которые ребёнок сможет запускать в выбранной группе. Новые приложения скрыты, пока вы их не разрешите.");
+        help.setTextSize(15);
+        help.setTextColor(0xff4b5870);
+        help.setPadding(0, dp(10), 0, dp(10));
+        root.addView(help);
+
+        ScrollView scroll = new ScrollView(this);
+        appList = new LinearLayout(this);
+        appList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(appList);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+
+        Button save = new Button(this);
+        save.setText("Сохранить разрешения");
+        save.setTextSize(17);
+        root.addView(save, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(58)));
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { saveCurrentGroup(); }
+        });
+
+        setContentView(root);
+        loadLaunchableApps();
+        if (groupIds.isEmpty()) {
+            Toast.makeText(this, "Не удалось создать группы.", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        groupSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view,
+                                                  int position, long id) {
+                selectedGroupId = groupIds.get(position);
+                populateAppList();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        groupSpinner.setSelection(0);
+    }
+
+    private void loadLaunchableApps() {
+        launchableApps.clear();
+        Intent query = new Intent(Intent.ACTION_MAIN);
+        query.addCategory(Intent.CATEGORY_LAUNCHER);
+        launchableApps.addAll(getPackageManager().queryIntentActivities(query, 0));
+        java.util.Collections.sort(launchableApps, new java.util.Comparator<ResolveInfo>() {
+            @Override public int compare(ResolveInfo a, ResolveInfo b) {
+                return a.loadLabel(getPackageManager()).toString().compareToIgnoreCase(
+                        b.loadLabel(getPackageManager()).toString());
+            }
+        });
+    }
+
+    private void populateAppList() {
+        appList.removeAllViews();
+        appChecks.clear();
+        Set<String> approved = new HashSet<>(
+                database.getKidAllowedAppComponentsForGroup(selectedGroupId));
+        for (ResolveInfo info : launchableApps) {
+            if (info.activityInfo == null) continue;
+            final String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
+            CheckBox check = new CheckBox(this);
+            check.setText(info.loadLabel(getPackageManager()));
+            check.setTextSize(17);
+            check.setMinHeight(dp(52));
+            check.setCompoundDrawablePadding(dp(10));
+            try {
+                check.setCompoundDrawablesWithIntrinsicBounds(
+                        info.loadIcon(getPackageManager()), null, null, null);
+            } catch (RuntimeException ignored) { }
+            check.setChecked(approved.contains(component));
+            appChecks.put(component, check);
+            appList.addView(check, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    private void saveCurrentGroup() {
+        List<String> selected = new ArrayList<>();
+        for (Map.Entry<String, CheckBox> entry : appChecks.entrySet()) {
+            if (entry.getValue().isChecked()) selected.add(entry.getKey());
+        }
+        java.util.Collections.sort(selected);
+        database.replaceKidAllowedAppsForGroup(selectedGroupId, selected);
+        Toast.makeText(this, "Разрешения сохранены.", Toast.LENGTH_SHORT).show();
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+}
