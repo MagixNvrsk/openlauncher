@@ -270,15 +270,14 @@ public class AppManager {
 
     public static List<App> getRemovedApps(List<App> oldApps, List<App> newApps) {
         List<App> removed = new ArrayList<>();
-        // if this is the first call then return an empty list
-        if (oldApps.size() == 0) {
+        // An empty old list means this is the initial scan, not app removal.
+        if (oldApps == null || oldApps.isEmpty()) return removed;
+        if (newApps == null) {
+            removed.addAll(oldApps);
             return removed;
         }
-        for (int i = 0; i < oldApps.size(); i++) {
-            if (!newApps.contains(oldApps.get(i))) {
-                removed.add(oldApps.get(i));
-                break;
-            }
+        for (App oldApp : oldApps) {
+            if (oldApp != null && !newApps.contains(oldApp)) removed.add(oldApp);
         }
         return removed;
     }
