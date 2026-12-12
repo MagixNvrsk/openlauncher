@@ -89,6 +89,13 @@ public final class KidsHomeActivity extends Activity {
         title.setTextSize(25);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        title.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View view) {
+                startActivity(new Intent(KidsHomeActivity.this, KidsParentActivity.class));
+                return true;
+            }
+        });
+
 
         Button homeButton = new Button(this);
         homeButton.setText("Назначить главным");
