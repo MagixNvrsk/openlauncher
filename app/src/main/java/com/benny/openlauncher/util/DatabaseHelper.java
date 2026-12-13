@@ -419,6 +419,58 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         }
     }
 
+    /** Returns only contacts explicitly approved by the parent. Numbers are stored locally. */
+    public List<KidContact> getKidAllowedContacts() {
+        List<KidContact> contacts = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT phone_number, display_name FROM kid_contact_rules " +
+                        "WHERE rule_type = 'allow' ORDER BY display_name COLLATE NOCASE ASC",
+                null);
+        try {
+            while (cursor.moveToNext()) {
+                contacts.add(new KidContact(cursor.getString(0), cursor.getString(1)));
+            }
+        } finally {
+            cursor.close();
+        }
+        return contacts;
+    }
+
+    /** Adds or updates a parent-approved contact. */
+    public boolean saveKidAllowedContact(String displayName, String phoneNumber) {
+        String name = displayName == null ? "" : displayName.trim();
+        String number = phoneNumber == null ? "" : phoneNumber.trim();
+        int digits = 0;
+        for (int i = 0; i < number.length(); i++) {
+            if (Character.isDigit(number.charAt(i))) digits++;
+        }
+        if (name.length() == 0 || digits < 3 || number.length() > 64) return false;
+        ContentValues values = new ContentValues();
+        values.put("phone_number", number);
+        values.put("display_name", name);
+        values.put("rule_type", "allow");
+        getWritableDatabase().insertWithOnConflict("kid_contact_rules", null, values,
+                SQLiteDatabase.CONFLICT_REPLACE);
+        return true;
+    }
+
+    public boolean deleteKidAllowedContact(String phoneNumber) {
+        if (phoneNumber == null) return false;
+        return getWritableDatabase().delete("kid_contact_rules",
+                "phone_number = ? AND rule_type = 'allow'",
+                new String[]{phoneNumber}) > 0;
+    }
+
+    public static final class KidContact {
+        public final String phoneNumber;
+        public final String displayName;
+
+        public KidContact(String phoneNumber, String displayName) {
+            this.phoneNumber = phoneNumber;
+            this.displayName = displayName;
+        }
+    }
+
     private void createKidsHomeTables(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, icon TEXT)");
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_allowed_apps (package_name TEXT NOT NULL, activity_name TEXT NOT NULL, group_id INTEGER, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, activity_name), FOREIGN KEY(group_id) REFERENCES kid_groups(id) ON DELETE SET NULL)");

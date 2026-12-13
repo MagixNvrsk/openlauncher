@@ -315,6 +315,15 @@ public final class KidsParentActivity extends Activity {
         });
 
 
+        Button contacts = new Button(this);
+        contacts.setText("Разрешённые контакты");
+        contacts.setTextSize(15);
+        root.addView(contacts, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        contacts.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showContactManager(); }
+        });
+
         TextView help = new TextView(this);
         help.setText("Отметьте приложения, которые ребёнок сможет запускать в выбранной группе. Новые приложения скрыты, пока вы их не разрешите.");
         help.setTextSize(15);
@@ -785,6 +794,84 @@ public final class KidsParentActivity extends Activity {
         if (hours > 0) return hours + " ч " + minutes + " мин";
         if (minutes > 0) return minutes + " мин " + remainder + " с";
         return remainder + " с";
+    }
+
+    /** Parent-only local allowlist editor. No address-book permission is requested. */
+    private void showContactManager() {
+        final List<DatabaseHelper.KidContact> contacts = database.getKidAllowedContacts();
+        final String[] labels = new String[contacts.size()];
+        for (int i = 0; i < contacts.size(); i++) {
+            DatabaseHelper.KidContact contact = contacts.get(i);
+            labels[i] = contact.displayName + " — " + contact.phoneNumber;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Разрешённые контакты");
+        if (labels.length == 0) {
+            builder.setMessage("Список пуст. Добавьте контакты, которым ребёнку разрешено звонить или писать из дока KidsHome.");
+        } else {
+            builder.setItems(labels, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    if (which < 0 || which >= contacts.size()) return;
+                    final DatabaseHelper.KidContact selected = contacts.get(which);
+                    new AlertDialog.Builder(KidsParentActivity.this)
+                            .setTitle(selected.displayName)
+                            .setMessage(selected.phoneNumber)
+                            .setPositiveButton("Удалить из разрешённых", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    database.deleteKidAllowedContact(selected.phoneNumber);
+                                    showContactManager();
+                                }
+                            })
+                            .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    showContactManager();
+                                }
+                            }).show();
+                }
+            });
+        }
+        builder.setPositiveButton("Добавить", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface dialog, int which) {
+                showAddContactDialog();
+            }
+        });
+        builder.setNegativeButton("Закрыть", null);
+        builder.show();
+    }
+
+    private void showAddContactDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), dp(4));
+        final EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint("Имя контакта");
+        final EditText phone = new EditText(this);
+        phone.setSingleLine(true);
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        phone.setHint("Номер телефона");
+        form.addView(name);
+        form.addView(phone);
+        new AlertDialog.Builder(this)
+                .setTitle("Новый разрешённый контакт")
+                .setMessage("Введите имя и номер вручную. Данные хранятся только в KidsHome.")
+                .setView(form)
+                .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (database.saveKidAllowedContact(name.getText().toString(),
+                                phone.getText().toString())) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Контакт добавлен.", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Укажите имя и корректный номер (не менее 3 цифр).",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                        showContactManager();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void loadLaunchableApps() {

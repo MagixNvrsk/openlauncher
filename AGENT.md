@@ -13,7 +13,7 @@
 - Parent configuration, app approval, groups, themes, wallpapers, time limits, contacts, calls and SMS must be protected by the parent PIN.
 - Do not expose a child-facing path into unrestricted launcher settings or the legacy app drawer.
 - The system status bar and notification shade cannot be reliably locked by an ordinary launcher; document this limitation and recommend Android Screen Pinning.
-- Dock buttons must not be presented as working until their actions exist.
+- Dock buttons must not be presented as working until their actions exist. The call/SMS dock path must present only locally stored parent-approved contacts; document that this is a launcher-level convenience, not OS-enforced communication filtering.
 - API limitations must degrade safely and be documented; never pretend older Android releases support newer platform roles/services.
 
 ## Platform requirements
@@ -21,7 +21,7 @@
 - Current upstream baseline is minSdk 17 / compileSdk 29 / targetSdk 29. This is not yet compliant.
 - Upgrade Gradle/Android Gradle Plugin/SDK in a controlled compatibility step. Keep a working CI build at each step.
 - API 21+ UsageStatsManager; API 13–20 legacy tracking.
-- API 24+ CallScreeningService; API 29+ RoleManager.
+- API 24+ CallScreeningService; API 29+ RoleManager. A launcher-only contact picker cannot block calls/messages initiated from other apps; never describe it as system-wide filtering.
 - API 30+ package visibility via narrow MAIN/LAUNCHER queries; never use QUERY_ALL_PACKAGES.
 - Do not add INTERNET permission.
 
@@ -30,8 +30,10 @@
 2. App registry, parent approval picker, default/custom groups, icon caching and launch.
 3. Usage tracking, schedules, daily limits, friendly blocking, active-app monitoring and statistics.
 4. System-app dock actions (dialer, SMS composer, camera, image picker); parent-managed contact allowlists and communication restrictions remain separate work.
-4. Boys/girls themes, six built-in wallpapers, gallery wallpaper selection and animations.
-5. Allowed contacts, calls, SMS, white/black lists and API-specific blocking behavior.
+4. Parent-managed local contact allowlist; child dock opens dialer/SMS composer only after a parent-approved contact is selected. This does not prevent bypass through other apps.
+5. Boys/girls themes, six built-in wallpapers, gallery wallpaper selection and animations.
+6. OS-level call/SMS screening only where Android roles, permissions and device defaults support it; document unsupported versions.
+7. Device/API compatibility tests, migration tests, security review and release APK.
 6. Parent PIN, first-run wizard, parent settings, rate limiting for failed PIN attempts.
 7. Device/API compatibility tests, migration tests, security review and release APK.
 

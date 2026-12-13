@@ -379,10 +379,9 @@ public final class KidsHomeActivity extends Activity {
         }
 
         Intent intent;
-        if ("calls".equals(action)) {
-            intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:"));
-        } else if ("sms".equals(action)) {
-            intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"));
+        if ("calls".equals(action) || "sms".equals(action)) {
+            showAllowedContactPicker(action);
+            return;
         } else if ("camera".equals(action)) {
             intent = new Intent("android.media.action.IMAGE_CAPTURE");
         } else if ("photos".equals(action)) {
@@ -404,6 +403,46 @@ public final class KidsHomeActivity extends Activity {
                     .setPositiveButton("Понятно", null)
                     .show();
         }
+    }
+
+    /** Child communication entry point: only parent-approved local contacts are offered. */
+    private void showAllowedContactPicker(final String action) {
+        List<DatabaseHelper.KidContact> contacts = database.getKidAllowedContacts();
+        if (contacts.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Контакты не настроены")
+                    .setMessage("Попросите родителей добавить разрешённые контакты в настройках KidsHome.")
+                    .setPositiveButton("Понятно", null)
+                    .show();
+            return;
+        }
+        final String[] labels = new String[contacts.size()];
+        for (int i = 0; i < contacts.size(); i++) {
+            DatabaseHelper.KidContact contact = contacts.get(i);
+            labels[i] = contact.displayName + "  " + contact.phoneNumber;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Выберите контакт")
+                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        if (which < 0 || which >= contacts.size()) return;
+                        String number = contacts.get(which).phoneNumber;
+                        Intent intent = "calls".equals(action)
+                                ? new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+                                : new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null));
+                        try {
+                            startActivity(intent);
+                        } catch (ActivityNotFoundException | SecurityException error) {
+                            new AlertDialog.Builder(KidsHomeActivity.this)
+                                    .setTitle("Функция недоступна")
+                                    .setMessage("На устройстве не найдено приложение для этой операции.")
+                                    .setPositiveButton("Понятно", null)
+                                    .show();
+                        }
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void requestHomeRole() {
