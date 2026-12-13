@@ -55,6 +55,7 @@ public final class KidsParentActivity extends Activity {
     private static final int WALLPAPER_PICK_REQUEST = 4301;
     private static final String KEY_CUSTOM_WALLPAPER = "custom_wallpaper";
     private static final String WALLPAPER_FILE = "kid-home-wallpaper.jpg";
+    private static final long MAX_WALLPAPER_BYTES = 20L * 1024L * 1024L;
 
     private DatabaseHelper database;
     private Spinner groupSpinner;
@@ -952,7 +953,15 @@ public final class KidsParentActivity extends Activity {
             output = new FileOutputStream(temporary);
             byte[] buffer = new byte[8192];
             int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            long copiedBytes = 0L;
+            while ((count = input.read(buffer)) != -1) {
+                copiedBytes += count;
+                if (copiedBytes > MAX_WALLPAPER_BYTES) {
+                    throw new IOException("Wallpaper image exceeds 20 MB limit");
+                }
+                output.write(buffer, 0, count);
+            }
+            if (copiedBytes == 0L) throw new IOException("Empty image");
             output.flush();
             output.getFD().sync();
             output.close();
