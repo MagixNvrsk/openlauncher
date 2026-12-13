@@ -31,7 +31,7 @@
 3. Usage tracking, schedules, daily limits, friendly blocking, active-app monitoring and statistics.
 4. System-app dock actions (dialer, SMS composer, camera, image picker); parent-managed contact allowlists and communication restrictions remain separate work.
 4. Parent-managed local contact allowlist; child dock opens dialer/SMS composer only after a parent-approved contact is selected. This does not prevent bypass through other apps.
-5. Six built-in offline gradient wallpapers and parent-selected gallery photo wallpaper. Selected photos are copied into app-private storage, downsampled for display and fall back to a gradient if unavailable. Decorative illustrations and animations remain future work.
+5. Six built-in offline gradient wallpapers and parent-selected gallery photo wallpaper. Selected photos are copied into app-private storage with a 20 MB input-size cap, validated and downsampled for display, and fall back to a gradient if unavailable. Decorative illustrations and animations remain future work.
 6. OS-level call/SMS screening only where Android roles, permissions and device defaults support it; document unsupported versions.
 7. Device/API compatibility tests, migration tests, security review and release APK.
 6. Parent PIN, first-run wizard, parent settings, rate limiting for failed PIN attempts.
@@ -54,7 +54,7 @@
 - KidsHome refreshes its allowlist when returning from parent settings. With an empty allowlist, the child desktop intentionally shows no apps.
 - Parent PIN/app approval and grouped child desktop plus custom group management are implemented. PIN/app picker passed CI build/tests/lint in run #44; grouped desktop, app search and group CRUD are awaiting the current CI run. Device testing is still required. PIN recovery/change UI and custom group management are not implemented.
 - Dock actions launch the system dialer (`ACTION_DIAL`), SMS composer (`ACTION_SENDTO`), camera (`IMAGE_CAPTURE`) and image picker (`GET_CONTENT`). Parent-managed local contact allowlisting is implemented for the launcher dock path only; it is not OS-level filtering. Dock actions passed CI run #89 and contact allowlisting passed CI run #91. Real-device verification remains outstanding.
-- The first KidsHome shell was CI-verified in run #33. Parent PIN/app picker and grouped desktop passed CI run #44. The parent-managed contact allowlist passed CI run #91. The parent can now change the four-digit PIN from authenticated settings; this change is being verified in its own CI run.
+- The first KidsHome shell was CI-verified in run #33. Parent PIN/app picker and grouped desktop passed CI run #44. The parent-managed contact allowlist passed CI run #91. The parent can change the four-digit PIN from authenticated settings; CI run #97 passed (debug APK, unit tests and lint).
 - minSdk 17 / compileSdk 29 / targetSdk 29 remain unchanged. The final API 13–35 requirement is outstanding.
 
 ## Required workflow for every change
