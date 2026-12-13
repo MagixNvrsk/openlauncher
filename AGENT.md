@@ -34,16 +34,15 @@
 - Usage tracking stores local daily totals. API 21+ reads UsageStatsManager and requires parent-granted Usage Access; API 17–20 uses legacy running-task polling. Active-app quota monitoring and quota interruption are best-effort. Android 10+ uses a notification tap to return to KidsHome because background activity launches are restricted.
 - Dock actions open the system dialer, SMS composer, camera, image picker, and KidsHome home page. The parent can maintain a local approved-contact list; child dock call/SMS actions require choosing one of those contacts before opening the system app. No direct call/SMS permission is requested.
 - Six offline gradient wallpaper themes are available. Parent can also select a gallery photo; it is copied to app-private storage, input is capped at 20 MiB, empty/invalid images are rejected, and the decoded display image is downsampled to a maximum 2048-pixel edge. Selecting a built-in theme disables the custom photo.
-- CI has passed for the baseline and feature changes through run #99 (debug APK, unit tests, Android lint). Run #99 artifact: `kidshome-baseline-99`, expires 2026-12-27.
+- CI passed through run #104: debug APK, unit tests, Android lint and artifact upload. Run #104 artifact: `kidshome-baseline-104` (5,985,840 bytes; expires 2026-12-27).
 - CI does not replace device testing. Real-device behavior, OEM differences, usage accounting accuracy, wallpaper picker behavior, and HOME/role flows remain unverified.
 
 ## Known gaps / next stages
 1. First-run parent setup wizard (theme, PIN, groups/apps, optional contacts).
-2. Friendly blocking screen and child time-extension requests queued for parent PIN approval.
-3. Configurable five dock slots and child-safe tile rearrangement/persistent layout.
-4. OS-level call/SMS screening only where roles, permissions, and device defaults support it; clearly degrade elsewhere.
-5. API 13–35 compatibility migration, dependency/permission audit, and device/API test matrix.
-6. Security review, migration tests, release APK, and real-device verification.
+2. Configurable five dock slots and child-safe tile rearrangement/persistent layout.
+3. OS-level call/SMS screening only where roles, permissions, and device defaults support it; clearly degrade elsewhere.
+4. API 13–35 compatibility migration, dependency/permission audit, and device/API test matrix.
+5. Security review, migration tests, release APK, and real-device verification.
 
 ## Required workflow for every change
 1. Read the relevant source, tests, and current branch version before editing.
@@ -56,6 +55,8 @@
 
 
 ## Запросы дополнительного времени
+
+Реализовано в PR #12, объединённом в `master`; CI run #104 полностью прошёл (debug APK, unit tests, Android Lint, artifact upload). Артефакт `kidshome-baseline-104` доступен до 27.12.2026.
 
 - Ребёнок может запросить +15, +30 или +60 минут после исчерпания дневного лимита.
 - Запрос хранится локально в SQLite; для одной даты и области ограничения одновременно допускается один ожидающий запрос.
