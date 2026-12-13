@@ -313,9 +313,9 @@ public final class KidsHomeActivity extends Activity {
         DatabaseHelper.KidTimeLimit groupRow = groupId < 0 ? null
                 : database.getKidTimeLimit("group", String.valueOf(groupId));
         DatabaseHelper.KidTimeLimit appRow = database.getKidTimeLimit("app", component);
-        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow);
-        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow);
-        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow);
+        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow, database.getKidApprovedExtraMinutes(day, "total", "all"));
+        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow, groupId < 0 ? 0 : database.getKidApprovedExtraMinutes(day, "group", String.valueOf(groupId)));
+        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow, database.getKidApprovedExtraMinutes(day, "app", component));
         int usedTotal = database.getKidTotalUsageSeconds(day);
         int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
         int usedApp = database.getKidUsageSeconds(day,
@@ -325,6 +325,12 @@ public final class KidsHomeActivity extends Activity {
         int minuteOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
         KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
                 usedTotal, total, usedGroup, group, usedApp, app, dayOfWeek, minuteOfDay);
+        boolean scheduleOpen = total == null || !total.hasSchedule
+                || total.isScheduledAt(dayOfWeek, minuteOfDay);
+        KidsTimeLimitPolicy.Limit selectedWindow = app != null && app.isEnabled() ? app : group;
+        if (scheduleOpen && selectedWindow != null && selectedWindow.hasSchedule) {
+            scheduleOpen = selectedWindow.isScheduledAt(dayOfWeek, minuteOfDay);
+        }
         if (decision.allowed) return true;
         String reason;
         if ("total".equals(decision.blockingScope)) {
@@ -334,15 +340,33 @@ public final class KidsHomeActivity extends Activity {
         } else {
             reason = "Время для этой группы приложений закончилось.";
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Время для отдыха")
-                .setMessage(reason + "\nПопросите родителей продлить время в настройках KidsHome.")
-                .setPositiveButton("Понятно", null)
-                .show();
+        final String requestScope = decision.blockingScope == null ? "total" : decision.blockingScope;
+        final String requestScopeId = decision.blockingScopeId == null ? "all" : decision.blockingScopeId;
+        AlertDialog.Builder blockedDialog = new AlertDialog.Builder(this).setTitle("Время для отдыха")
+                .setMessage(reason + (scheduleOpen
+                        ? "\nМожно отправить родителям запрос на дополнительное время."
+                        : "\nСейчас действует расписание запрета. Запрос дополнительного дневного времени его не изменит."));
+        blockedDialog.setPositiveButton("Понятно", null);
+        if (scheduleOpen) {
+            blockedDialog.setNeutralButton("Попросить время",
+                    (dialog, which) -> showExtraTimeRequest(requestScope, requestScopeId, day));
+        }
+        blockedDialog.show();
         return false;
     }
 
-    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row) {
+    private void showExtraTimeRequest(final String scopeType, final String scopeId, final String day) {
+        final String[] choices = {"15 минут", "30 минут", "60 минут"};
+        final int[] minutes = {15, 30, 60};
+        new AlertDialog.Builder(this).setTitle("Запрос дополнительного времени").setItems(choices, (dialog, which) -> {
+            if (which < 0 || which >= minutes.length) return;
+            boolean saved = database.createKidTimeRequest(day, scopeType, scopeId, minutes[which]);
+            new AlertDialog.Builder(this).setMessage(saved ? "Запрос отправлен родителям." : "Для этого ограничения уже есть ожидающий запрос.")
+                    .setPositiveButton("Хорошо", null).show();
+        }).setNegativeButton("Отмена", null).show();
+    }
+
+    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row, int extraMinutes) {
         if (row == null) return null;
         String encoded = row.scheduleJson;
         if (encoded != null && encoded.startsWith("v1|")) {
@@ -355,13 +379,14 @@ public final class KidsHomeActivity extends Activity {
                     if (mask > 0 && mask <= 0x7f && start >= 0 && start < 1440
                             && end >= 0 && end < 1440) {
                         return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId,
-                                row.dailyMinutes, start, end, mask);
+                                row.dailyMinutes + Math.max(0, extraMinutes), start, end, mask);
                     }
                 } catch (NumberFormatException ignored) { }
             }
         }
-        if (row.dailyMinutes <= 0) return null;
-        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes);
+        int effectiveMinutes = row.dailyMinutes + Math.max(0, extraMinutes);
+        if (effectiveMinutes <= 0) return null;
+        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, effectiveMinutes);
     }
 
     private View createDock() {

@@ -48,7 +48,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 2);
+        super(c, DATABASE_HOME, null, 3);
         _db = getWritableDatabase();
         _context = c;
     }
@@ -56,13 +56,13 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     public void onCreate(SQLiteDatabase db) {
         db.execSQL(SQL_CREATE);
         createKidsHomeTables(db);
+        createKidTimeRequestTables(db);
     }
 
     /** Schema upgrades are additive; the existing launcher layout must never be dropped. */
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion < 2) {
-            createKidsHomeTables(db);
-        }
+        if (oldVersion < 2) createKidsHomeTables(db);
+        if (oldVersion < 3) createKidTimeRequestTables(db);
     }
 
     @Override
@@ -469,6 +469,66 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             this.phoneNumber = phoneNumber;
             this.displayName = displayName;
         }
+    }
+
+
+    public boolean createKidTimeRequest(String day, String scopeType, String scopeId, int minutes) {
+        if (day == null || !isValidLimitScope(scopeType, scopeId) || minutes < 5 || minutes > 120) return false;
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor existing = db.rawQuery("SELECT id FROM kid_time_requests WHERE day = ? AND scope_type = ? AND scope_id = ? AND status = 'pending' LIMIT 1", new String[]{day, scopeType, scopeId});
+        try { if (existing.moveToFirst()) return false; } finally { existing.close(); }
+        ContentValues values = new ContentValues();
+        values.put("day", day); values.put("scope_type", scopeType); values.put("scope_id", scopeId);
+        values.put("requested_minutes", minutes); values.put("status", "pending"); values.put("created_at", System.currentTimeMillis());
+        return db.insert("kid_time_requests", null, values) > 0;
+    }
+
+    public List<KidTimeRequest> getPendingKidTimeRequests() {
+        List<KidTimeRequest> result = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT id, day, scope_type, scope_id, requested_minutes, created_at FROM kid_time_requests WHERE status = 'pending' ORDER BY created_at ASC", null);
+        try { while (c.moveToNext()) result.add(new KidTimeRequest(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4), c.getLong(5))); }
+        finally { c.close(); }
+        return result;
+    }
+
+    public boolean resolveKidTimeRequest(long requestId, boolean approve) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            Cursor c = db.rawQuery("SELECT day, scope_type, scope_id, requested_minutes FROM kid_time_requests WHERE id = ? AND status = 'pending'", new String[]{String.valueOf(requestId)});
+            String day, type, id; int minutes;
+            try { if (!c.moveToFirst()) return false; day=c.getString(0); type=c.getString(1); id=c.getString(2); minutes=c.getInt(3); }
+            finally { c.close(); }
+            ContentValues decision = new ContentValues();
+            decision.put("status", approve ? "approved" : "denied"); decision.put("resolved_at", System.currentTimeMillis());
+            if (db.update("kid_time_requests", decision, "id = ? AND status = 'pending'", new String[]{String.valueOf(requestId)}) != 1) return false;
+            if (approve) {
+                ContentValues grant = new ContentValues();
+                grant.put("request_id", requestId); grant.put("day", day); grant.put("scope_type", type);
+                grant.put("scope_id", id); grant.put("extra_minutes", minutes); grant.put("created_at", System.currentTimeMillis());
+                db.insert("kid_time_grants", null, grant);
+            }
+            db.setTransactionSuccessful(); return true;
+        } finally { db.endTransaction(); }
+    }
+
+    public int getKidApprovedExtraMinutes(String day, String scopeType, String scopeId) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT COALESCE(SUM(extra_minutes), 0) FROM kid_time_grants WHERE day = ? AND scope_type = ? AND scope_id = ?", new String[]{day, scopeType, scopeId});
+        try { return c.moveToFirst() ? c.getInt(0) : 0; } finally { c.close(); }
+    }
+
+    public static final class KidTimeRequest {
+        public final long id; public final String day, scopeType, scopeId; public final int requestedMinutes; public final long createdAt;
+        public KidTimeRequest(long id, String day, String scopeType, String scopeId, int requestedMinutes, long createdAt) {
+            this.id=id; this.day=day; this.scopeType=scopeType; this.scopeId=scopeId; this.requestedMinutes=requestedMinutes; this.createdAt=createdAt;
+        }
+    }
+
+    private void createKidTimeRequestTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_time_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, requested_minutes INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, resolved_at INTEGER)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_time_requests_pending ON kid_time_requests(status, created_at)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_time_grants (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL UNIQUE, day TEXT NOT NULL, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, extra_minutes INTEGER NOT NULL, created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_time_grants_scope_day ON kid_time_grants(day, scope_type, scope_id)");
     }
 
     private void createKidsHomeTables(SQLiteDatabase db) {

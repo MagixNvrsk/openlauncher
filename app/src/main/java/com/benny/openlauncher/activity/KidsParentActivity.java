@@ -335,6 +335,14 @@ public final class KidsParentActivity extends Activity {
             @Override public void onClick(View view) { showAppearancePicker(); }
         });
 
+        Button timeRequests = new Button(this);
+        timeRequests.setText("Запросы дополнительного времени");
+        timeRequests.setTextSize(15);
+        root.addView(timeRequests, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        timeRequests.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showTimeExtensionRequests(); }
+        });
+
         Button contacts = new Button(this);
         contacts.setText("Разрешённые контакты");
         contacts.setTextSize(15);
@@ -803,6 +811,37 @@ public final class KidsParentActivity extends Activity {
         } else {
             appList.removeAllViews();
         }
+    }
+
+
+    private void showTimeExtensionRequests() {
+        final List<DatabaseHelper.KidTimeRequest> requests = database.getPendingKidTimeRequests();
+        if (requests.isEmpty()) { new AlertDialog.Builder(this).setTitle("Дополнительное время").setMessage("Ожидающих запросов нет.").setPositiveButton("Закрыть", null).show(); return; }
+        final String[] labels = new String[requests.size()];
+        for (int i=0;i<requests.size();i++) {
+            DatabaseHelper.KidTimeRequest r=requests.get(i);
+            String scope="total".equals(r.scopeType) ? "Общее время" : "app".equals(r.scopeType) ? resolveAppLabel(r.scopeId) : "Группа " + r.scopeId;
+            labels[i]=scope+" · +"+r.requestedMinutes+" мин · "+r.day;
+        }
+        new AlertDialog.Builder(this).setTitle("Запросы ребёнка").setItems(labels, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d,int which) { if(which>=0 && which<requests.size()) showTimeRequestDecision(requests.get(which)); }
+        }).setNegativeButton("Закрыть",null).show();
+    }
+
+    private String resolveAppLabel(String component) {
+        int slash=component==null ? -1 : component.indexOf('/');
+        String pkg=slash>0 ? component.substring(0,slash) : component;
+        try { return getPackageManager().getApplicationInfo(pkg,0).loadLabel(getPackageManager()).toString(); }
+        catch(Exception ignored) { return pkg==null ? "Приложение" : pkg; }
+    }
+
+    private void showTimeRequestDecision(final DatabaseHelper.KidTimeRequest request) {
+        String scope="total".equals(request.scopeType) ? "общее дневное время" : "app".equals(request.scopeType) ? "приложение "+resolveAppLabel(request.scopeId) : "группу "+request.scopeId;
+        new AlertDialog.Builder(this).setTitle("Дополнительное время")
+                .setMessage("Ребёнок просит +"+request.requestedMinutes+" минут для "+scope+" на дату "+request.day+".\nОдобрение увеличит дневной лимит только на эту дату. Расписание доступа не меняется.")
+                .setPositiveButton("Разрешить",new DialogInterface.OnClickListener(){@Override public void onClick(DialogInterface d,int w){database.resolveKidTimeRequest(request.id,true);Toast.makeText(KidsParentActivity.this,"Дополнительное время разрешено.",Toast.LENGTH_SHORT).show();showTimeExtensionRequests();}})
+                .setNegativeButton("Отказать",new DialogInterface.OnClickListener(){@Override public void onClick(DialogInterface d,int w){database.resolveKidTimeRequest(request.id,false);Toast.makeText(KidsParentActivity.this,"В запросе отказано.",Toast.LENGTH_SHORT).show();showTimeExtensionRequests();}})
+                .setNeutralButton("Назад",new DialogInterface.OnClickListener(){@Override public void onClick(DialogInterface d,int w){showTimeExtensionRequests();}}).show();
     }
 
     /** Shows local usage summaries for today and the rolling seven-day period. */
