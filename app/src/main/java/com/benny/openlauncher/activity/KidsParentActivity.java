@@ -261,6 +261,15 @@ public final class KidsParentActivity extends Activity {
             @Override public void onClick(View view) { showGroupManager(); }
         });
 
+        Button timeLimits = new Button(this);
+        timeLimits.setText("Ограничения времени");
+        timeLimits.setTextSize(15);
+        root.addView(timeLimits, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        timeLimits.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showTimeLimitMenu(); }
+        });
+
         TextView help = new TextView(this);
         help.setText("Отметьте приложения, которые ребёнок сможет запускать в выбранной группе. Новые приложения скрыты, пока вы их не разрешите.");
         help.setTextSize(15);
@@ -315,6 +324,127 @@ public final class KidsParentActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { }
         });
         groupSpinner.setSelection(0);
+    }
+
+    /** Opens the daily quota editor for the whole device, current group or one app. */
+    private void showTimeLimitMenu() {
+        final String[] choices = {"Общее время на день", "Лимит текущей группы",
+                "Лимит приложения в текущей группе"};
+        new AlertDialog.Builder(this)
+                .setTitle("Ограничения времени")
+                .setItems(choices, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            showTimeLimitEditor("total", "all", "Общее время на день");
+                        } else if (which == 1) {
+                            if (selectedGroupId != -1L) {
+                                showTimeLimitEditor("group", String.valueOf(selectedGroupId),
+                                        "Лимит группы: " + groupNames.get(groupIds.indexOf(selectedGroupId)));
+                            }
+                        } else {
+                            showAppTimeLimitPicker();
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void showAppTimeLimitPicker() {
+        if (selectedGroupId == -1L) return;
+        final List<String> components =
+                database.getKidAllowedAppComponentsForGroup(selectedGroupId);
+        final List<String> labels = new ArrayList<>();
+        final List<String> packageComponents = new ArrayList<>();
+        for (String component : components) {
+            int separator = component.indexOf('/');
+            if (separator <= 0) continue;
+            String packageName = component.substring(0, separator);
+            String activityName = component.substring(separator + 1);
+            String label = component;
+            for (ResolveInfo info : launchableApps) {
+                if (info.activityInfo != null
+                        && packageName.equals(info.activityInfo.packageName)
+                        && activityName.equals(info.activityInfo.name)) {
+                    label = info.loadLabel(getPackageManager()).toString();
+                    break;
+                }
+            }
+            labels.add(label);
+            packageComponents.add(component);
+        }
+        if (labels.isEmpty()) {
+            Toast.makeText(this, "Сначала разрешите приложения в этой группе.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Выберите приложение")
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String component = packageComponents.get(which);
+                        showTimeLimitEditor("app", component, labels.get(which));
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void showTimeLimitEditor(final String scopeType, final String scopeId,
+                                     String title) {
+        final EditText minutesInput = new EditText(this);
+        minutesInput.setSingleLine(true);
+        minutesInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        minutesInput.setHint("Минут в день (0 — без лимита)");
+        DatabaseHelper.KidTimeLimit existing =
+                database.getKidTimeLimit(scopeType, scopeId);
+        if (existing != null && existing.dailyMinutes > 0) {
+            minutesInput.setText(String.valueOf(existing.dailyMinutes));
+        }
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(8), dp(20), dp(4));
+        content.addView(minutesInput, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
+        TextView note = new TextView(this);
+        note.setText("Лимит действует суммарно за календарный день. Значение 0 удаляет дневной лимит. Расписание по дням и часам будет добавлено отдельно.");
+        note.setTextSize(14);
+        note.setPadding(0, dp(8), 0, 0);
+        content.addView(note);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(content)
+                .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String value = minutesInput.getText().toString().trim();
+                        int minutes = 0;
+                        if (value.length() > 0) {
+                            try {
+                                minutes = Integer.parseInt(value);
+                            } catch (NumberFormatException ignored) {
+                                minutes = -1;
+                            }
+                        }
+                        if (minutes < 0 || minutes > 1440) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Укажите число от 0 до 1440 минут.",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        String schedule = existingSchedule(scopeType, scopeId);
+                        database.setKidTimeLimit(scopeType, scopeId, minutes, schedule);
+                        Toast.makeText(KidsParentActivity.this, minutes == 0
+                                ? "Дневной лимит отключён." : "Дневной лимит сохранён.",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private String existingSchedule(String scopeType, String scopeId) {
+        DatabaseHelper.KidTimeLimit current = database.getKidTimeLimit(scopeType, scopeId);
+        return current == null ? null : current.scheduleJson;
     }
 
     private void showGroupManager() {
