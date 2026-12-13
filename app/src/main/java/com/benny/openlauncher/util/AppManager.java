@@ -269,16 +269,19 @@ public class AppManager {
     }
 
     public static List<App> getRemovedApps(List<App> oldApps, List<App> newApps) {
-        List<App> removed = new ArrayList<>();
-        // if this is the first call then return an empty list
-        if (oldApps.size() == 0) {
+        return findRemovedItems(oldApps, newApps);
+    }
+
+    /** Generic implementation is separated so its behavior can be unit-tested without Android objects. */
+    static <T> List<T> findRemovedItems(List<T> oldItems, List<T> newItems) {
+        List<T> removed = new ArrayList<>();
+        if (oldItems == null || oldItems.isEmpty()) return removed;
+        if (newItems == null) {
+            removed.addAll(oldItems);
             return removed;
         }
-        for (int i = 0; i < oldApps.size(); i++) {
-            if (!newApps.contains(oldApps.get(i))) {
-                removed.add(oldApps.get(i));
-                break;
-            }
+        for (T oldItem : oldItems) {
+            if (oldItem != null && !newItems.contains(oldItem)) removed.add(oldItem);
         }
         return removed;
     }

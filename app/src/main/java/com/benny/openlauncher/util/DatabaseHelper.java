@@ -48,23 +48,329 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 1);
+        super(c, DATABASE_HOME, null, 2);
         _db = getWritableDatabase();
         _context = c;
     }
 
     public void onCreate(SQLiteDatabase db) {
         db.execSQL(SQL_CREATE);
+        createKidsHomeTables(db);
     }
 
+    /** Schema upgrades are additive; the existing launcher layout must never be dropped. */
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // discard the data and start over
-        db.execSQL(SQL_DELETE + TABLE_HOME);
-        onCreate(db);
+        if (oldVersion < 2) {
+            createKidsHomeTables(db);
+        }
     }
 
+    @Override
     public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        onUpgrade(db, oldVersion, newVersion);
+        Log.w(getClass().getName(), "Database downgrade requested; preserving existing tables.");
+    }
+
+    /** Returns the explicitly approved launcher components. Unapproved apps stay hidden. */
+    public List<String> getKidAllowedAppComponents() {
+        List<String> components = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT package_name, activity_name FROM kid_allowed_apps ORDER BY position ASC",
+                null);
+        try {
+            while (cursor.moveToNext()) {
+                components.add(cursor.getString(0) + "/" + cursor.getString(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return components;
+    }
+
+    /** Creates the four starter categories once, without overwriting parent changes. */
+    public void ensureKidDefaultGroups() {
+        Cursor cursor = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM kid_groups", null);
+        int count = 0;
+        try {
+            if (cursor.moveToFirst()) count = cursor.getInt(0);
+        } finally {
+            cursor.close();
+        }
+        if (count != 0) return;
+        String[] names = {"Игры", "Программы", "Обучение", "Творчество"};
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < names.length; i++) {
+                ContentValues values = new ContentValues();
+                values.put("name", names[i]);
+                values.put("position", i);
+                db.insert("kid_groups", null, values);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public List<Long> getKidGroupIds() {
+        List<Long> ids = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id FROM kid_groups ORDER BY position ASC, id ASC", null);
+        try {
+            while (cursor.moveToNext()) ids.add(cursor.getLong(0));
+        } finally {
+            cursor.close();
+        }
+        return ids;
+    }
+
+    public List<String> getKidGroupNames() {
+        List<String> names = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT name FROM kid_groups ORDER BY position ASC, id ASC", null);
+        try {
+            while (cursor.moveToNext()) names.add(cursor.getString(0));
+        } finally {
+            cursor.close();
+        }
+        return names;
+    }
+
+    public List<String> getKidAllowedAppComponentsForGroup(long groupId) {
+        List<String> components = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT package_name, activity_name FROM kid_allowed_apps WHERE group_id = ? ORDER BY position ASC",
+                new String[]{String.valueOf(groupId)});
+        try {
+            while (cursor.moveToNext()) {
+                components.add(cursor.getString(0) + "/" + cursor.getString(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return components;
+    }
+
+    /** Replaces only one category; approvals in other categories are preserved. */
+    public void replaceKidAllowedAppsForGroup(long groupId, List<String> components) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("kid_allowed_apps", "group_id = ?",
+                    new String[]{String.valueOf(groupId)});
+            int position = 0;
+            for (String component : components) {
+                int separator = component.indexOf('/');
+                if (separator <= 0 || separator == component.length() - 1) continue;
+                String packageName = component.substring(0, separator);
+                String activityName = component.substring(separator + 1);
+                ContentValues values = new ContentValues();
+                values.put("package_name", packageName);
+                values.put("activity_name", activityName);
+                values.put("group_id", groupId);
+                values.put("position", position++);
+                db.insertWithOnConflict("kid_allowed_apps", null, values,
+                        SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public long createKidGroup(String name) {
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.length() == 0) return -1L;
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor cursor = db.rawQuery("SELECT COALESCE(MAX(position), -1) + 1 FROM kid_groups", null);
+        int position = 0;
+        try {
+            if (cursor.moveToFirst()) position = cursor.getInt(0);
+        } finally {
+            cursor.close();
+        }
+        ContentValues values = new ContentValues();
+        values.put("name", cleanName);
+        values.put("position", position);
+        return db.insert("kid_groups", null, values);
+    }
+
+    public boolean renameKidGroup(long groupId, String name) {
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.length() == 0) return false;
+        ContentValues values = new ContentValues();
+        values.put("name", cleanName);
+        return getWritableDatabase().update("kid_groups", values, "id = ?",
+                new String[]{String.valueOf(groupId)}) > 0;
+    }
+
+    public boolean deleteKidGroup(long groupId) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("kid_allowed_apps", "group_id = ?",
+                    new String[]{String.valueOf(groupId)});
+            int deleted = db.delete("kid_groups", "id = ?",
+                    new String[]{String.valueOf(groupId)});
+            db.setTransactionSuccessful();
+            return deleted > 0;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public boolean moveKidGroup(long groupId, int direction) {
+        if (direction != -1 && direction != 1) return false;
+        SQLiteDatabase db = getWritableDatabase();
+        List<Long> ids = new ArrayList<>();
+        Cursor cursor = db.rawQuery(
+                "SELECT id FROM kid_groups ORDER BY position ASC, id ASC", null);
+        try {
+            while (cursor.moveToNext()) ids.add(cursor.getLong(0));
+        } finally {
+            cursor.close();
+        }
+        int index = ids.indexOf(groupId);
+        int target = index + direction;
+        if (index < 0 || target < 0 || target >= ids.size()) return false;
+        Long current = ids.get(index);
+        ids.set(index, ids.get(target));
+        ids.set(target, current);
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < ids.size(); i++) {
+                ContentValues values = new ContentValues();
+                values.put("position", i);
+                db.update("kid_groups", values, "id = ?",
+                        new String[]{String.valueOf(ids.get(i))});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return true;
+    }
+
+    /** Saves or removes a daily time limit. A value <= 0 removes the limit. */
+    public void setKidTimeLimit(String scopeType, String scopeId, int dailyMinutes,
+                                String scheduleJson) {
+        if (!isValidLimitScope(scopeType, scopeId)) return;
+        SQLiteDatabase db = getWritableDatabase();
+        if (dailyMinutes <= 0 && (scheduleJson == null || scheduleJson.length() == 0)) {
+            db.delete("kid_time_limits", "scope_type = ? AND scope_id = ?",
+                    new String[]{scopeType, scopeId});
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("scope_type", scopeType);
+        values.put("scope_id", scopeId);
+        values.put("daily_minutes", Math.max(0, dailyMinutes));
+        values.put("schedule_json", scheduleJson);
+        db.insertWithOnConflict("kid_time_limits", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    private boolean isValidLimitScope(String type, String id) {
+        return ("total".equals(type) || "group".equals(type) || "app".equals(type))
+                && id != null && id.trim().length() > 0;
+    }
+
+    public KidTimeLimit getKidTimeLimit(String scopeType, String scopeId) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT daily_minutes, schedule_json FROM kid_time_limits WHERE scope_type = ? AND scope_id = ?",
+                new String[]{scopeType, scopeId});
+        try {
+            if (!cursor.moveToFirst()) return null;
+            return new KidTimeLimit(scopeType, scopeId, cursor.getInt(0), cursor.getString(1));
+        } finally {
+            cursor.close();
+        }
+    }
+
+    /** Records a non-negative usage delta for a local calendar day and app package. */
+    public void addKidUsage(String day, String packageName, int seconds) {
+        if (day == null || packageName == null || seconds <= 0) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put("day", day);
+        values.put("package_name", packageName);
+        values.put("used_seconds", 0);
+        db.insertWithOnConflict("kid_usage_daily", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+        db.execSQL("UPDATE kid_usage_daily SET used_seconds = used_seconds + ? WHERE day = ? AND package_name = ?",
+                new Object[]{seconds, day, packageName});
+    }
+
+    public int getKidUsageSeconds(String day, String packageName) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(used_seconds), 0) FROM kid_usage_daily WHERE day = ? AND package_name = ?",
+                new String[]{day, packageName});
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public int getKidTotalUsageSeconds(String day) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(used_seconds), 0) FROM kid_usage_daily WHERE day = ?",
+                new String[]{day});
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    /** Returns the group assigned to an approved launcher component, or -1. */
+    public long getKidGroupIdForComponent(String component) {
+        if (component == null) return -1L;
+        int separator = component.indexOf('/');
+        if (separator <= 0 || separator == component.length() - 1) return -1L;
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT group_id FROM kid_allowed_apps WHERE package_name = ? AND activity_name = ?",
+                new String[]{component.substring(0, separator), component.substring(separator + 1)});
+        try {
+            return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getLong(0) : -1L;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    /** Sum of today's tracked package usage for all apps currently assigned to a group. */
+    public int getKidGroupUsageSeconds(String day, long groupId) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(u.used_seconds), 0) FROM kid_usage_daily u " +
+                        "WHERE u.day = ? AND u.package_name IN " +
+                        "(SELECT DISTINCT package_name FROM kid_allowed_apps WHERE group_id = ?)",
+                new String[]{day, String.valueOf(groupId)});
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public static final class KidTimeLimit {
+        public final String scopeType;
+        public final String scopeId;
+        public final int dailyMinutes;
+        public final String scheduleJson;
+
+        public KidTimeLimit(String scopeType, String scopeId, int dailyMinutes, String scheduleJson) {
+            this.scopeType = scopeType;
+            this.scopeId = scopeId;
+            this.dailyMinutes = dailyMinutes;
+            this.scheduleJson = scheduleJson;
+        }
+    }
+
+    private void createKidsHomeTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, icon TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_allowed_apps (package_name TEXT NOT NULL, activity_name TEXT NOT NULL, group_id INTEGER, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(package_name, activity_name), FOREIGN KEY(group_id) REFERENCES kid_groups(id) ON DELETE SET NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_time_limits (id INTEGER PRIMARY KEY AUTOINCREMENT, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, daily_minutes INTEGER NOT NULL, schedule_json TEXT, UNIQUE(scope_type, scope_id))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_usage_daily (day TEXT NOT NULL, package_name TEXT NOT NULL, used_seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, package_name))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_phone_log (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, phone_number TEXT NOT NULL, event_time INTEGER NOT NULL, direction TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_contact_rules (phone_number TEXT PRIMARY KEY, display_name TEXT, rule_type TEXT NOT NULL)");
     }
 
     public void createItem(Item item, int page, Definitions.ItemPosition itemPosition) {

@@ -1,0 +1,366 @@
+package com.benny.openlauncher.activity;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.role.RoleManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.benny.openlauncher.model.App;
+import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsTimeLimitPolicy;
+import com.benny.openlauncher.service.KidsUsageTrackingService;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * First KidsHome shell: the child desktop displays only components explicitly
+ * approved in kid_allowed_apps. Parent configuration is implemented in later stages.
+ */
+public final class KidsHomeActivity extends Activity {
+    private static final int HOME_ROLE_REQUEST = 4201;
+    private static final int COLUMNS = 4;
+    private static final int ROWS = 5;
+    private static final int PAGE_CAPACITY = COLUMNS * ROWS;
+    private static final int PAGE_COUNT = 3;
+
+    private static final class KidAppEntry {
+        final String groupName;
+        final ResolveInfo resolveInfo;
+
+        KidAppEntry(String groupName, ResolveInfo resolveInfo) {
+            this.groupName = groupName;
+            this.resolveInfo = resolveInfo;
+        }
+    }
+
+    private final List<KidAppEntry> approvedApps = new ArrayList<>();
+    private DatabaseHelper database;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        database = new DatabaseHelper(this);
+        loadApprovedApps();
+        setContentView(createContent());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (database != null) {
+            approvedApps.clear();
+            loadApprovedApps();
+            setContentView(createContent());
+            if (Build.VERSION.SDK_INT < 21 || KidsUsageTrackingService.hasUsageAccess(this)) {
+                Intent tracking = new Intent(this, KidsUsageTrackingService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(tracking);
+                else startService(tracking);
+            }
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (database != null) {
+            database.close();
+        }
+        super.onDestroy();
+    }
+
+    private void loadApprovedApps() {
+        approvedApps.clear();
+        Map<String, ResolveInfo> launchablesByComponent = new HashMap<>();
+        Intent query = new Intent(Intent.ACTION_MAIN);
+        query.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> launchables = getPackageManager().queryIntentActivities(query, 0);
+        for (ResolveInfo info : launchables) {
+            if (info.activityInfo == null) continue;
+            String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
+            launchablesByComponent.put(component, info);
+        }
+
+        List<Long> groupIds = database.getKidGroupIds();
+        List<String> groupNames = database.getKidGroupNames();
+        for (int i = 0; i < groupIds.size() && i < groupNames.size(); i++) {
+            List<String> components = database.getKidAllowedAppComponentsForGroup(groupIds.get(i));
+            for (String component : components) {
+                ResolveInfo info = launchablesByComponent.get(component);
+                if (info != null) approvedApps.add(new KidAppEntry(groupNames.get(i), info));
+            }
+        }
+    }
+
+    private View createContent() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(244, 247, 255));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(20), dp(12), dp(16), dp(12));
+        header.setBackgroundColor(Color.rgb(68, 105, 190));
+
+        TextView title = new TextView(this);
+        title.setText("Мой мир");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(25);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        title.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View view) {
+                startActivity(new Intent(KidsHomeActivity.this, KidsParentActivity.class));
+                return true;
+            }
+        });
+
+
+        Button homeButton = new Button(this);
+        homeButton.setText("Назначить главным");
+        homeButton.setTextSize(12);
+        homeButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { requestHomeRole(); }
+        });
+        header.addView(homeButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)));
+        root.addView(header);
+
+        if (approvedApps.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Здесь появятся приложения,\nкоторые разрешат родители.");
+            empty.setTextColor(Color.rgb(55, 67, 91));
+            empty.setTextSize(21);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(28), dp(24), dp(28), dp(24));
+            root.addView(empty, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        } else {
+            HorizontalScrollView horizontal = new HorizontalScrollView(this);
+            horizontal.setHorizontalScrollBarEnabled(false);
+            horizontal.setFillViewport(false);
+            LinearLayout pages = new LinearLayout(this);
+            pages.setOrientation(LinearLayout.HORIZONTAL);
+            int pageWidth = getResources().getDisplayMetrics().widthPixels;
+            for (int page = 0; page < PAGE_COUNT; page++) {
+                pages.addView(createPage(page, pageWidth),
+                        new LinearLayout.LayoutParams(pageWidth,
+                                LinearLayout.LayoutParams.MATCH_PARENT));
+            }
+            horizontal.addView(pages);
+            root.addView(horizontal, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        }
+
+        root.addView(createDock());
+        return root;
+    }
+
+    private View createPage(int page, int pageWidth) {
+        LinearLayout pageContent = new LinearLayout(this);
+        pageContent.setOrientation(LinearLayout.VERTICAL);
+        pageContent.setPadding(dp(8), dp(10), dp(8), dp(12));
+        int first = page * PAGE_CAPACITY;
+        int last = Math.min(approvedApps.size(), first + PAGE_CAPACITY);
+        int cellWidth = Math.max(dp(72), (pageWidth - dp(16)) / COLUMNS);
+
+        String activeGroup = null;
+        GridLayout groupGrid = null;
+        for (int index = first; index < last; index++) {
+            KidAppEntry entry = approvedApps.get(index);
+            if (!entry.groupName.equals(activeGroup)) {
+                activeGroup = entry.groupName;
+                TextView groupTitle = new TextView(this);
+                groupTitle.setText(activeGroup);
+                groupTitle.setTextColor(Color.rgb(38, 54, 83));
+                groupTitle.setTextSize(20);
+                groupTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                groupTitle.setPadding(dp(8), dp(8), dp(8), dp(4));
+                pageContent.addView(groupTitle);
+
+                groupGrid = new GridLayout(this);
+                groupGrid.setColumnCount(COLUMNS);
+                groupGrid.setPadding(0, 0, 0, dp(8));
+                pageContent.addView(groupGrid);
+            }
+
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+            params.width = cellWidth;
+            params.height = dp(124);
+            params.setGravity(Gravity.CENTER);
+            groupGrid.addView(createAppTile(entry.resolveInfo), params);
+        }
+        return pageContent;
+    }
+
+    private View createAppTile(final ResolveInfo info) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(3), dp(4), dp(3), dp(4));
+        tile.setBackground(roundRect(Color.WHITE, dp(18)));
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(info.loadIcon(getPackageManager()));
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(72), dp(72)));
+
+        TextView label = new TextView(this);
+        label.setText(info.loadLabel(getPackageManager()));
+        label.setTextColor(Color.rgb(35, 45, 65));
+        label.setTextSize(14);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+        labelParams.topMargin = dp(3);
+        tile.addView(label, labelParams);
+
+        tile.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
+                if (!isLaunchAllowed(component, info.loadLabel(getPackageManager()).toString())) {
+                    return;
+                }
+                try {
+                    Intent launch = new Intent(Intent.ACTION_MAIN);
+                    launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                    launch.setComponent(new ComponentName(
+                            info.activityInfo.packageName, info.activityInfo.name));
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(launch);
+                } catch (RuntimeException ignored) {
+                    loadApprovedApps();
+                    recreate();
+                }
+            }
+        });
+        return tile;
+    }
+
+    /** Enforces saved daily quotas before an approved app can be launched. */
+    private boolean isLaunchAllowed(String component, String appLabel) {
+        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .format(new Date(System.currentTimeMillis()));
+        DatabaseHelper.KidTimeLimit totalRow = database.getKidTimeLimit("total", "all");
+        long groupId = database.getKidGroupIdForComponent(component);
+        DatabaseHelper.KidTimeLimit groupRow = groupId < 0 ? null
+                : database.getKidTimeLimit("group", String.valueOf(groupId));
+        DatabaseHelper.KidTimeLimit appRow = database.getKidTimeLimit("app", component);
+        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow);
+        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow);
+        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow);
+        int usedTotal = database.getKidTotalUsageSeconds(day);
+        int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
+        int usedApp = database.getKidUsageSeconds(day,
+                component.substring(0, component.indexOf('/')));
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                usedTotal, total, usedGroup, group, usedApp, app);
+        if (decision.allowed) return true;
+        String reason;
+        if ("total".equals(decision.blockingScope)) {
+            reason = "Общее дневное время закончилось.";
+        } else if ("app".equals(decision.blockingScope)) {
+            reason = "Время для приложения «" + appLabel + "» закончилось.";
+        } else {
+            reason = "Время для этой группы приложений закончилось.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Время для отдыха")
+                .setMessage(reason + "\nПопросите родителей продлить время в настройках KidsHome.")
+                .setPositiveButton("Понятно", null)
+                .show();
+        return false;
+    }
+
+    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row) {
+        if (row == null || row.dailyMinutes <= 0) return null;
+        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes);
+    }
+
+    private View createDock() {
+        LinearLayout dock = new LinearLayout(this);
+        dock.setGravity(Gravity.CENTER);
+        dock.setPadding(dp(4), dp(8), dp(4), dp(8));
+        dock.setBackgroundColor(Color.rgb(224, 232, 250));
+        String[] labels = {"Звонки", "СМС", "Камера", "Фото", "Домой"};
+        for (String labelText : labels) {
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            TextView glyph = new TextView(this);
+            glyph.setText(labelText.substring(0, 1));
+            glyph.setTextColor(Color.WHITE);
+            glyph.setTextSize(19);
+            glyph.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            glyph.setGravity(Gravity.CENTER);
+            glyph.setBackground(roundRect(Color.rgb(91, 126, 202), dp(24)));
+            item.addView(glyph, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            TextView label = new TextView(this);
+            label.setText(labelText);
+            label.setTextColor(Color.rgb(40, 52, 77));
+            label.setTextSize(10);
+            label.setGravity(Gravity.CENTER);
+            item.addView(label);
+            dock.addView(item, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
+        return dock;
+    }
+
+    private void requestHomeRole() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+                if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)
+                        && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME),
+                            HOME_ROLE_REQUEST);
+                    return;
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            } else {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            }
+        } catch (RuntimeException ignored) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    private GradientDrawable roundRect(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(radius);
+        return shape;
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+}

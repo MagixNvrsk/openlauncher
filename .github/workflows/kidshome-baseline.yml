@@ -1,0 +1,76 @@
+name: KidsHome baseline verification
+
+on:
+  # Only the newest commit needs a full SDK install and verification.
+  push:
+    branches:
+      - kids-home/preparation
+  pull_request:
+    branches:
+      - kids-home/preparation
+  workflow_dispatch:
+
+concurrency:
+  group: kidshome-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Verify upstream Android baseline
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 for Android SDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Avoid the obsolete "tools" package requested by android-actions/setup-android.
+      - name: Configure Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses
+          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-29" "build-tools;29.0.3"
+
+      - name: Set up Java 8 for Gradle
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Verify Gradle wrapper
+        run: |
+          test -f gradle/wrapper/gradle-wrapper.jar
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace clean assembleFlavorAtestDebug
+
+      - name: Run unit tests
+        run: ./gradlew --no-daemon --stacktrace testFlavorDefaultDebugUnitTest
+
+      - name: Run Android lint
+        run: ./gradlew --no-daemon --stacktrace lintFlavorDefaultDebug
+        continue-on-error: true
+
+      - name: Upload APK and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidshome-baseline-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/reports/**
+            app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 14

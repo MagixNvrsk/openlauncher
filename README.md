@@ -1,3 +1,22 @@
+# KidsHome — child-friendly Android launcher
+
+This repository is being adapted into **KidsHome**, a child-focused Android home screen with parent-approved apps, a persistent five-slot dock, time limits, and parent-protected settings. The approved requirements are in [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md); implementation rules and current stage are in [AGENT.md](AGENT.md).
+
+## Current development status
+
+- [x] Preparation branch and non-destructive SQLite migration.
+- [x] CI baseline: debug APK, unit tests and lint task complete successfully (run [#26](https://github.com/MagixNvrsk/openlauncher/actions/runs/49001059858)).
+- [x] First child HOME shell added on `kids-home/preparation`: HOME intent filter, Android 11+ launcher query visibility, allowlist-only app tiles, three horizontal pages and five-slot dock shell.
+- [x] First parent PIN gate, default groups and app approval picker with per-group assignment.
+- [x] Parent daily-limit editor for total device use, a group, or an approved app (CI #69 passed).
+- [ ] Usage tracking service and launch-time quota enforcement (implemented on branch; awaiting CI/device verification).
+- [ ] Schedule/day-of-week UI, in-app expiry handling, wallpapers/themes, calls and SMS.
+- [ ] API 13–35 compatibility migration and device testing.
+
+**Important:** The current branch is an early development build, not a finished parental-control launcher. Parent PIN/app approval, app search, group management, daily-limit editing, local usage collection and pre-launch quota checks are present in the preparation branch. The newest usage-tracking changes are awaiting CI verification. Continuous interruption of an app already running after a quota expires, schedule editing, functional dock actions, calls/SMS and OS-level lock-down are not complete. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
+
+---
+
 ![graphic](https://raw.githubusercontent.com/OpenLauncherTeam/openlauncher/master/fastlane/metadata/android/en-US/images/featureGraphic.png)
 
 ### Project discontinued

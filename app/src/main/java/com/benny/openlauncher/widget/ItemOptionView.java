@@ -10,12 +10,12 @@ import android.graphics.PointF;
 import android.os.Build;
 import android.support.annotation.NonNull;
 import android.support.annotation.Nullable;
+import android.support.v7.widget.DefaultItemAnimator;
 import android.support.v7.widget.LinearLayoutManager;
 import android.support.v7.widget.RecyclerView;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.FrameLayout;
 
 import com.benny.openlauncher.R;
@@ -38,8 +38,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map.Entry;
 
-import jp.wasabeef.recyclerview.animators.SlideInLeftAnimator;
-import jp.wasabeef.recyclerview.animators.SlideInRightAnimator;
 
 public final class ItemOptionView extends FrameLayout {
     private final float DRAG_THRESHOLD;
@@ -65,8 +63,8 @@ public final class ItemOptionView extends FrameLayout {
     private PointF _previewLocation;
     private final HashMap<DropTargetListener, DragFlag> _registeredDropTargetEntries;
     private boolean _showFolderPreview;
-    private final SlideInLeftAnimator _slideInLeftAnimator;
-    private final SlideInRightAnimator _slideInRightAnimator;
+    private final RecyclerView.ItemAnimator _slideInLeftAnimator;
+    private final RecyclerView.ItemAnimator _slideInRightAnimator;
     private final int[] _tempArrayOfInt2;
 
     private final int uninstallItemIdentifier = 83;
@@ -153,8 +151,8 @@ public final class ItemOptionView extends FrameLayout {
         _overlayIconScale = 1.0f;
         _overlayPopupAdapter = new FastItemAdapter<>();
         _previewLocation = new PointF();
-        _slideInLeftAnimator = new SlideInLeftAnimator(new AccelerateDecelerateInterpolator());
-        _slideInRightAnimator = new SlideInRightAnimator(new AccelerateDecelerateInterpolator());
+        _slideInLeftAnimator = new DefaultItemAnimator();
+        _slideInRightAnimator = new DefaultItemAnimator();
         _paint.setFilterBitmap(true);
         _paint.setColor(Setup.appSettings().getDesktopFolderColor());
         _overlayView = new OverlayView();

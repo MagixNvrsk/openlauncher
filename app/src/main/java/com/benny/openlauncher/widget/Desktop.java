@@ -170,6 +170,7 @@ public final class Desktop extends ViewPager implements DesktopCallback {
             Context context = _desktop.getContext();
             CellContainer layout = new CellContainer(context);
             SimpleFingerGestures mySfg = new SimpleFingerGestures();
+            mySfg.setDebug(false);
             mySfg.setOnFingerGestureListener(getGestureListener());
             layout.setGestures(mySfg);
             layout.setGridSize(Setup.appSettings().getDesktopColumnCount(), Setup.appSettings().getDesktopRowCount());
