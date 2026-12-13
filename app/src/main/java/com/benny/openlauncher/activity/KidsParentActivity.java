@@ -315,6 +315,15 @@ public final class KidsParentActivity extends Activity {
         });
 
 
+        Button appearance = new Button(this);
+        appearance.setText("Обои и оформление");
+        appearance.setTextSize(15);
+        root.addView(appearance, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        appearance.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showAppearancePicker(); }
+        });
+
         Button contacts = new Button(this);
         contacts.setText("Разрешённые контакты");
         contacts.setTextSize(15);
@@ -794,6 +803,31 @@ public final class KidsParentActivity extends Activity {
         if (hours > 0) return hours + " ч " + minutes + " мин";
         if (minutes > 0) return minutes + " мин " + remainder + " с";
         return remainder + " с";
+    }
+
+    private void showAppearancePicker() {
+        final android.content.SharedPreferences prefs = getSharedPreferences(
+                com.benny.openlauncher.util.KidsHomeThemes.PREFS, MODE_PRIVATE);
+        int selected = com.benny.openlauncher.util.KidsHomeThemes.normalize(
+                prefs.getInt(com.benny.openlauncher.util.KidsHomeThemes.KEY_THEME, 0));
+        new AlertDialog.Builder(this)
+                .setTitle("Обои и оформление")
+                .setSingleChoiceItems(
+                        com.benny.openlauncher.util.KidsHomeThemes.NAMES, selected,
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                prefs.edit().putInt(
+                                        com.benny.openlauncher.util.KidsHomeThemes.KEY_THEME,
+                                        com.benny.openlauncher.util.KidsHomeThemes.normalize(which))
+                                        .apply();
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Оформление сохранено. Оно появится на детском экране.",
+                                        Toast.LENGTH_SHORT).show();
+                                dialog.dismiss();
+                            }
+                        })
+                .setNegativeButton("Закрыть", null)
+                .show();
     }
 
     /** Parent-only local allowlist editor. No address-book permission is requested. */
