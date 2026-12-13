@@ -9,6 +9,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
+import android.app.usage.UsageEvents;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -39,6 +40,8 @@ import java.util.Locale;
 public final class KidsUsageTrackingService extends Service {
     private static final int NOTIFICATION_ID = 7312;
     private static final String CHANNEL_ID = "kid_usage_tracking";
+    private static final String QUOTA_CHANNEL_ID = "kid_quota_alerts";
+    private static final int QUOTA_NOTIFICATION_ID = 7313;
     private static final long POLL_INTERVAL_MS = 30000L;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean screenOn = true;
@@ -47,11 +50,15 @@ public final class KidsUsageTrackingService extends Service {
     private long legacyLastTick;
     private long legacyRemainderMs;
     private DatabaseHelper database;
+    private String lastBlockedComponent;
 
     private final Runnable poller = new Runnable() {
         @Override public void run() {
             if (screenOn) {
-                if (Build.VERSION.SDK_INT >= 21) collectUsageStats();
+                if (Build.VERSION.SDK_INT >= 21) {
+                    collectUsageStats();
+                    monitorForegroundQuota();
+                }
                 else collectLegacyTask();
             } else if (Build.VERSION.SDK_INT < 21) {
                 commitLegacyInterval();
@@ -143,7 +150,13 @@ public final class KidsUsageTrackingService extends Service {
                     "Учёт времени KidsHome", NotificationManager.IMPORTANCE_LOW);
             channel.setDescription("Показывает, что учёт времени ребёнка активен.");
             NotificationManager manager = getSystemService(NotificationManager.class);
-            if (manager != null) manager.createNotificationChannel(channel);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+                NotificationChannel quotaChannel = new NotificationChannel(QUOTA_CHANNEL_ID,
+                        "Предупреждения о лимите KidsHome", NotificationManager.IMPORTANCE_HIGH);
+                quotaChannel.setDescription("Предупреждает ребёнка об окончании разрешённого времени.");
+                manager.createNotificationChannel(quotaChannel);
+            }
         }
     }
 
@@ -181,6 +194,107 @@ public final class KidsUsageTrackingService extends Service {
         editor.apply();
     }
 
+    /**
+     * Best-effort active-app quota monitor. UsageEvents exposes foreground transitions
+     * from API 21; Android 10+ may prevent a background service from opening HOME,
+     * so on those releases we show a notification that returns to KidsHome when tapped.
+     */
+    private void monitorForegroundQuota() {
+        if (Build.VERSION.SDK_INT < 21 || !hasUsageAccess(this)) return;
+        UsageStatsManager manager = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+        if (manager == null) return;
+        long now = System.currentTimeMillis();
+        UsageEvents events = manager.queryEvents(Math.max(0L, now - 120000L), now);
+        if (events == null) return;
+        String foregroundPackage = null;
+        String foregroundClass = null;
+        UsageEvents.Event event = new UsageEvents.Event();
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event);
+            int type = event.getEventType();
+            boolean resumed = Build.VERSION.SDK_INT >= 29
+                    ? type == UsageEvents.Event.ACTIVITY_RESUMED
+                    : type == UsageEvents.Event.MOVE_TO_FOREGROUND;
+            boolean paused = Build.VERSION.SDK_INT >= 29
+                    ? type == UsageEvents.Event.ACTIVITY_PAUSED
+                    : type == UsageEvents.Event.MOVE_TO_BACKGROUND;
+            if (resumed) {
+                foregroundPackage = event.getPackageName();
+                foregroundClass = event.getClassName();
+            } else if (paused && event.getPackageName() != null
+                    && event.getPackageName().equals(foregroundPackage)) {
+                foregroundPackage = null;
+                foregroundClass = null;
+            }
+        }
+        if (foregroundPackage == null || foregroundPackage.equals(getPackageName())) {
+            lastBlockedComponent = null;
+            return;
+        }
+        String component = foregroundPackage + "/" + (foregroundClass == null ? "" : foregroundClass);
+        long groupId = database.getKidGroupIdForComponent(component);
+        DatabaseHelper.KidTimeLimit totalRow = database.getKidTimeLimit("total", "all");
+        DatabaseHelper.KidTimeLimit groupRow = groupId < 0 ? null : database.getKidTimeLimit("group", String.valueOf(groupId));
+        DatabaseHelper.KidTimeLimit appRow = database.getKidTimeLimit("app", component);
+        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow);
+        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow);
+        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow);
+        Calendar calendar = Calendar.getInstance();
+        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.getTime());
+        int dayOfWeek = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        int minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE);
+        int usedTotal = database.getKidTotalUsageSeconds(day);
+        int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
+        int usedApp = database.getKidUsageSeconds(day, foregroundPackage);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(usedTotal, total, usedGroup, group, usedApp, app, dayOfWeek, minuteOfDay);
+        if (decision.allowed) { lastBlockedComponent = null; return; }
+        if (component.equals(lastBlockedComponent)) return;
+        lastBlockedComponent = component;
+        showQuotaAlert();
+    }
+
+    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row) {
+        if (row == null) return null;
+        String encoded = row.scheduleJson;
+        if (encoded != null && encoded.startsWith("v1|")) {
+            String[] parts = encoded.split("\\\\|");
+            if (parts.length == 4) {
+                try {
+                    int mask = Integer.parseInt(parts[1]);
+                    int start = Integer.parseInt(parts[2]);
+                    int end = Integer.parseInt(parts[3]);
+                    if (mask > 0 && mask <= 0x7f && start >= 0 && start < 1440 && end >= 0 && end < 1440)
+                        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes, start, end, mask);
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        if (row.dailyMinutes <= 0) return null;
+        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes);
+    }
+
+    private void showQuotaAlert() {
+        if (Build.VERSION.SDK_INT <= 28) {
+            try {
+                Intent home = new Intent(Intent.ACTION_MAIN);
+                home.addCategory(Intent.CATEGORY_HOME);
+                home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(home);
+                return;
+            } catch (RuntimeException ignored) { }
+        }
+        Intent open = new Intent(this, KidsHomeActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE : PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent pending = PendingIntent.getActivity(this, QUOTA_NOTIFICATION_ID, open, flags);
+        Notification notification;
+        if (Build.VERSION.SDK_INT >= 26) {
+            notification = new Notification.Builder(this, QUOTA_CHANNEL_ID).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Время для отдыха").setContentText("Разрешённое время закончилось. Нажмите, чтобы вернуться домой.").setContentIntent(pending).setAutoCancel(true).build();
+        } else {
+            notification = new Notification.Builder(this).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Время для отдыха").setContentText("Разрешённое время закончилось. Нажмите, чтобы вернуться домой.").setContentIntent(pending).setAutoCancel(true).build();
+        }
+        NotificationManager notifications = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (notifications != null) notifications.notify(QUOTA_NOTIFICATION_ID, notification);
+    }
     private void collectLegacyTask() {
         ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
         if (manager == null) return;
