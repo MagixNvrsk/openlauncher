@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.role.RoleManager;
 import android.content.ComponentName;
+import android.content.ActivityNotFoundException;
+import android.net.Uri;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -63,6 +65,7 @@ public final class KidsHomeActivity extends Activity {
 
     private final List<KidAppEntry> approvedApps = new ArrayList<>();
     private DatabaseHelper database;
+    private HorizontalScrollView desktopPages;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -163,6 +166,7 @@ public final class KidsHomeActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         } else {
             HorizontalScrollView horizontal = new HorizontalScrollView(this);
+            desktopPages = horizontal;
             horizontal.setHorizontalScrollBarEnabled(false);
             horizontal.setFillViewport(false);
             LinearLayout pages = new LinearLayout(this);
@@ -327,13 +331,19 @@ public final class KidsHomeActivity extends Activity {
         dock.setGravity(Gravity.CENTER);
         dock.setPadding(dp(4), dp(8), dp(4), dp(8));
         dock.setBackgroundColor(Color.rgb(224, 232, 250));
-        String[] labels = {"Звонки", "СМС", "Камера", "Фото", "Домой"};
-        for (String labelText : labels) {
+        final String[] labels = {"Звонки", "СМС", "Камера", "Фото", "Домой"};
+        final String[] actions = {"calls", "sms", "camera", "photos", "home"};
+        for (int i = 0; i < labels.length; i++) {
+            final String action = actions[i];
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(2), dp(2), dp(2), dp(2));
+            item.setFocusable(true);
+            item.setClickable(true);
+            item.setContentDescription(labels[i]);
             TextView glyph = new TextView(this);
-            glyph.setText(labelText.substring(0, 1));
+            glyph.setText(labels[i].substring(0, 1));
             glyph.setTextColor(Color.WHITE);
             glyph.setTextSize(19);
             glyph.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -341,15 +351,59 @@ public final class KidsHomeActivity extends Activity {
             glyph.setBackground(roundRect(Color.rgb(91, 126, 202), dp(24)));
             item.addView(glyph, new LinearLayout.LayoutParams(dp(44), dp(44)));
             TextView label = new TextView(this);
-            label.setText(labelText);
+            label.setText(labels[i]);
             label.setTextColor(Color.rgb(40, 52, 77));
             label.setTextSize(10);
             label.setGravity(Gravity.CENTER);
             item.addView(label);
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    launchDockAction(action);
+                }
+            });
             dock.addView(item, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         }
         return dock;
+    }
+
+    /**
+     * Opens the device's system app without granting KidsHome permission to place
+     * calls, send SMS, or read the photo library. Contact allow-list enforcement
+     * will be added in the parent-controlled communication stage.
+     */
+    private void launchDockAction(String action) {
+        if ("home".equals(action)) {
+            if (desktopPages != null) desktopPages.smoothScrollTo(0, 0);
+            return;
+        }
+
+        Intent intent;
+        if ("calls".equals(action)) {
+            intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:"));
+        } else if ("sms".equals(action)) {
+            intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"));
+        } else if ("camera".equals(action)) {
+            intent = new Intent("android.media.action.IMAGE_CAPTURE");
+        } else if ("photos".equals(action)) {
+            intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType("image/*");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent = Intent.createChooser(intent, "Выберите фотографию");
+        } else {
+            return;
+        }
+
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            String message = "На устройстве не найдено подходящее приложение.";
+            new AlertDialog.Builder(this)
+                    .setTitle("Функция недоступна")
+                    .setMessage(message)
+                    .setPositiveButton("Понятно", null)
+                    .show();
+        }
     }
 
     private void requestHomeRole() {

@@ -3,7 +3,7 @@
 ## Source of truth
 - Follow KIDSHOME_SPEC.md. It is the product owner's approved specification.
 - Keep Java only. Do not introduce Kotlin, AndroidX, internet access, advertising, analytics, telemetry, or unnecessary SDKs.
-- Work only on branch kids-home/preparation. Never push to or merge into master without explicit instruction.
+- Implement changes on focused `kids-home/*` feature branches and submit pull requests. Merge into master only after CI passes and the user has asked to continue/merge; never bypass failed checks.
 - Preserve the original OpenLauncher database and user data. SQLite migrations must be additive and tested.
 - Do not claim a feature, API level, security boundary, build, or test is complete unless it has been implemented and verified.
 
@@ -29,6 +29,7 @@
 1. HOME/ROLE_HOME, 1–3 desktop pages, configurable grid, fixed five-slot dock.
 2. App registry, parent approval picker, default/custom groups, icon caching and launch.
 3. Usage tracking, schedules, daily limits, friendly blocking, active-app monitoring and statistics.
+4. System-app dock actions (dialer, SMS composer, camera, image picker); parent-managed contact allowlists and communication restrictions remain separate work.
 4. Boys/girls themes, six built-in wallpapers, gallery wallpaper selection and animations.
 5. Allowed contacts, calls, SMS, white/black lists and API-specific blocking behavior.
 6. Parent PIN, first-run wizard, parent settings, rate limiting for failed PIN attempts.
@@ -49,7 +50,7 @@
 - Usage tracking and launch-time enforcement are committed but require CI and real-device verification. API 17–20 task visibility varies by Android build and OEM; do not assume it works on every device. API 13–16 are not covered by the current minSdk and remain out of scope until the platform migration.
 - KidsHome refreshes its allowlist when returning from parent settings. With an empty allowlist, the child desktop intentionally shows no apps.
 - Parent PIN/app approval and grouped child desktop plus custom group management are implemented. PIN/app picker passed CI build/tests/lint in run #44; grouped desktop, app search and group CRUD are awaiting the current CI run. Device testing is still required. PIN recovery/change UI and custom group management are not implemented.
-- Dock entries are visual placeholders, not functional call/SMS/camera/photos screens.
+- Dock actions now launch the system dialer (`ACTION_DIAL`), SMS composer (`ACTION_SENDTO`), camera (`IMAGE_CAPTURE`) and image picker (`GET_CONTENT`). KidsHome does not directly place calls, send SMS, or request broad photo-storage access. Contact allowlists and filtering are not implemented. This dock change requires CI and real-device verification.
 - The first KidsHome shell was CI-verified in run #33. The parent PIN/app picker change is awaiting a fresh CI verification; run #37 was superseded/cancelled before compilation.
 - minSdk 17 / compileSdk 29 / targetSdk 29 remain unchanged. The final API 13–35 requirement is outstanding.
 
