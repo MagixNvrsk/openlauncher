@@ -1,6 +1,13 @@
 package com.benny.openlauncher.activity;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -45,6 +52,9 @@ public final class KidsParentActivity extends Activity {
     private static final String PREFS = "kid_parent_security";
     private static final String KEY_SALT = "pin_salt";
     private static final String KEY_HASH = "pin_hash";
+    private static final int WALLPAPER_PICK_REQUEST = 4301;
+    private static final String KEY_CUSTOM_WALLPAPER = "custom_wallpaper";
+    private static final String WALLPAPER_FILE = "kid-home-wallpaper.jpg";
 
     private DatabaseHelper database;
     private Spinner groupSpinner;
@@ -810,7 +820,7 @@ public final class KidsParentActivity extends Activity {
                 com.benny.openlauncher.util.KidsHomeThemes.PREFS, MODE_PRIVATE);
         int selected = com.benny.openlauncher.util.KidsHomeThemes.normalize(
                 prefs.getInt(com.benny.openlauncher.util.KidsHomeThemes.KEY_THEME, 0));
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Обои и оформление")
                 .setSingleChoiceItems(
                         com.benny.openlauncher.util.KidsHomeThemes.NAMES, selected,
@@ -819,15 +829,103 @@ public final class KidsParentActivity extends Activity {
                                 prefs.edit().putInt(
                                         com.benny.openlauncher.util.KidsHomeThemes.KEY_THEME,
                                         com.benny.openlauncher.util.KidsHomeThemes.normalize(which))
+                                        .putBoolean(KEY_CUSTOM_WALLPAPER, false)
                                         .apply();
                                 Toast.makeText(KidsParentActivity.this,
-                                        "Оформление сохранено. Оно появится на детском экране.",
+                                        "Градиентное оформление сохранено.",
                                         Toast.LENGTH_SHORT).show();
                                 dialog.dismiss();
                             }
                         })
+                .setNeutralButton("Выбрать фото…", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openWallpaperPicker();
+                    }
+                })
+                .setPositiveButton("Удалить фото", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        deleteCustomWallpaper();
+                    }
+                })
                 .setNegativeButton("Закрыть", null)
-                .show();
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(
+                new File(getFilesDir(), WALLPAPER_FILE).exists());
+    }
+
+    private void openWallpaperPicker() {
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+        pick.setType("image/*");
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(pick, "Выберите обои"), WALLPAPER_PICK_REQUEST);
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "Не удалось открыть выбор изображений.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void deleteCustomWallpaper() {
+        File image = new File(getFilesDir(), WALLPAPER_FILE);
+        if (image.exists() && !image.delete()) {
+            Toast.makeText(this, "Не удалось удалить сохранённое фото.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        getSharedPreferences(com.benny.openlauncher.util.KidsHomeThemes.PREFS, MODE_PRIVATE)
+                .edit().putBoolean(KEY_CUSTOM_WALLPAPER, false).apply();
+        Toast.makeText(this, "Возвращены встроенные обои.", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != WALLPAPER_PICK_REQUEST || resultCode != RESULT_OK
+                || data == null || data.getData() == null) return;
+        Uri source = data.getData();
+        File target = new File(getFilesDir(), WALLPAPER_FILE);
+        File temporary = new File(getFilesDir(), WALLPAPER_FILE + ".tmp");
+        InputStream input = null;
+        FileOutputStream output = null;
+        try {
+            input = getContentResolver().openInputStream(source);
+            if (input == null) throw new IOException("Image stream unavailable");
+            output = new FileOutputStream(temporary);
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.flush();
+            output.getFD().sync();
+            output.close();
+            output = null;
+            input.close();
+            input = null;
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(temporary.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw new IOException("Unsupported image");
+            }
+            int sample = 1;
+            while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) {
+                sample *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            Bitmap check = BitmapFactory.decodeFile(temporary.getAbsolutePath(), options);
+            if (check == null) throw new IOException("Image decode failed");
+            check.recycle();
+            if (target.exists() && !target.delete()) throw new IOException("Cannot replace wallpaper");
+            if (!temporary.renameTo(target)) throw new IOException("Cannot save wallpaper");
+            getSharedPreferences(com.benny.openlauncher.util.KidsHomeThemes.PREFS, MODE_PRIVATE)
+                    .edit().putBoolean(KEY_CUSTOM_WALLPAPER, true).apply();
+            Toast.makeText(this, "Фото сохранено как обои KidsHome.", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            temporary.delete();
+            Toast.makeText(this, "Не удалось сохранить это изображение.", Toast.LENGTH_LONG).show();
+        } finally {
+            try { if (input != null) input.close(); } catch (IOException ignored) { }
+            try { if (output != null) output.close(); } catch (IOException ignored) { }
+        }
     }
 
     /** Parent-only local allowlist editor. No address-book permission is requested. */
