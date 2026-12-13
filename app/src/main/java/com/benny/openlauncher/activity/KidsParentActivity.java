@@ -343,6 +343,15 @@ public final class KidsParentActivity extends Activity {
             @Override public void onClick(View view) { showContactManager(); }
         });
 
+        Button changePin = new Button(this);
+        changePin.setText("Изменить родительский PIN");
+        changePin.setTextSize(15);
+        root.addView(changePin, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        changePin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showChangePinDialog(); }
+        });
+
         TextView help = new TextView(this);
         help.setText("Отметьте приложения, которые ребёнок сможет запускать в выбранной группе. Новые приложения скрыты, пока вы их не разрешите.");
         help.setTextSize(15);
@@ -400,6 +409,57 @@ public final class KidsParentActivity extends Activity {
     }
 
     /** Opens the daily quota editor for the whole device, current group or one app. */
+    /** Changes the PIN after the parent has successfully authenticated this session. */
+    private void showChangePinDialog() {
+        final EditText first = new EditText(this);
+        first.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        first.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        first.setGravity(Gravity.CENTER);
+        first.setTextSize(26);
+        first.setHint("Новый PIN из 4 цифр");
+        new AlertDialog.Builder(this)
+                .setTitle("Изменение PIN")
+                .setMessage("Придумайте новый код. Старый PIN уже проверен при входе в родительский режим.")
+                .setView(first)
+                .setPositiveButton("Продолжить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        final String newPin = first.getText().toString();
+                        if (newPin.length() != 4) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Нужно ровно 4 цифры.", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        final EditText second = new EditText(KidsParentActivity.this);
+                        second.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+                        second.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+                        second.setGravity(Gravity.CENTER);
+                        second.setTextSize(26);
+                        second.setHint("Повторите новый PIN");
+                        new AlertDialog.Builder(KidsParentActivity.this)
+                                .setTitle("Подтверждение PIN")
+                                .setView(second)
+                                .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int result) {
+                                        if (!newPin.equals(second.getText().toString())) {
+                                            Toast.makeText(KidsParentActivity.this,
+                                                    "Коды не совпали. PIN не изменён.",
+                                                    Toast.LENGTH_LONG).show();
+                                            return;
+                                        }
+                                        savePin(newPin);
+                                        Toast.makeText(KidsParentActivity.this,
+                                                "Родительский PIN изменён.",
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                })
+                                .setNegativeButton("Отмена", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void showTimeLimitMenu() {
         final String[] choices = {"Общее время на день", "Лимит текущей группы",
                 "Лимит приложения в текущей группе"};
