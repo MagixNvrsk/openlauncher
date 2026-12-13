@@ -1,6 +1,7 @@
 package com.benny.openlauncher.activity;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -25,6 +26,7 @@ import android.widget.TextView;
 
 import com.benny.openlauncher.model.App;
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsTimeLimitPolicy;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
 
 import java.util.ArrayList;
@@ -33,6 +35,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
 
 /**
  * First KidsHome shell: the child desktop displays only components explicitly
@@ -236,6 +242,10 @@ public final class KidsHomeActivity extends Activity {
 
         tile.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
+                String component = info.activityInfo.packageName + "/" + info.activityInfo.name;
+                if (!isLaunchAllowed(component, info.loadLabel(getPackageManager()).toString())) {
+                    return;
+                }
                 try {
                     Intent launch = new Intent(Intent.ACTION_MAIN);
                     launch.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -250,6 +260,46 @@ public final class KidsHomeActivity extends Activity {
             }
         });
         return tile;
+    }
+
+    /** Enforces saved daily quotas before an approved app can be launched. */
+    private boolean isLaunchAllowed(String component, String appLabel) {
+        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .format(new Date(System.currentTimeMillis()));
+        DatabaseHelper.KidTimeLimit totalRow = database.getKidTimeLimit("total", "all");
+        long groupId = database.getKidGroupIdForComponent(component);
+        DatabaseHelper.KidTimeLimit groupRow = groupId < 0 ? null
+                : database.getKidTimeLimit("group", String.valueOf(groupId));
+        DatabaseHelper.KidTimeLimit appRow = database.getKidTimeLimit("app", component);
+        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow);
+        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow);
+        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow);
+        int usedTotal = database.getKidTotalUsageSeconds(day);
+        int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
+        int usedApp = database.getKidUsageSeconds(day,
+                component.substring(0, component.indexOf('/')));
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                usedTotal, total, usedGroup, group, usedApp, app);
+        if (decision.allowed) return true;
+        String reason;
+        if ("total".equals(decision.blockingScope)) {
+            reason = "Общее дневное время закончилось.";
+        } else if ("app".equals(decision.blockingScope)) {
+            reason = "Время для приложения «" + appLabel + "» закончилось.";
+        } else {
+            reason = "Время для этой группы приложений закончилось.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Время для отдыха")
+                .setMessage(reason + "\nПопросите родителей продлить время в настройках KidsHome.")
+                .setPositiveButton("Понятно", null)
+                .show();
+        return false;
+    }
+
+    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row) {
+        if (row == null || row.dailyMinutes <= 0) return null;
+        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes);
     }
 
     private View createDock() {
