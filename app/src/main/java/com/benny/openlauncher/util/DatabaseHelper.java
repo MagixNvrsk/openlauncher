@@ -48,7 +48,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 3)
+        super(c, DATABASE_HOME, null, 3);
         _db = getWritableDatabase();
         _context = c;
     }
