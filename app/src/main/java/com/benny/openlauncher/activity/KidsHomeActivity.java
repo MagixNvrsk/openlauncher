@@ -124,12 +124,16 @@ public final class KidsHomeActivity extends Activity {
     private View createContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(244, 247, 255));
+        int theme = com.benny.openlauncher.util.KidsHomeThemes.normalize(
+                getSharedPreferences(com.benny.openlauncher.util.KidsHomeThemes.PREFS,
+                        MODE_PRIVATE).getInt(
+                        com.benny.openlauncher.util.KidsHomeThemes.KEY_THEME, 0));
+        root.setBackground(com.benny.openlauncher.util.KidsHomeThemes.wallpaper(theme));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(20), dp(12), dp(16), dp(12));
-        header.setBackgroundColor(Color.rgb(68, 105, 190));
+        header.setBackgroundColor(com.benny.openlauncher.util.KidsHomeThemes.headerColor(theme));
 
         TextView title = new TextView(this);
         title.setText("Мой мир");
