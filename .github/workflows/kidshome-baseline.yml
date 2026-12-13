@@ -9,8 +9,10 @@ on:
       - kids-home/schedules
   pull_request:
     branches:
+      - master
       - kids-home/preparation
       - kids-home/schedules
+      - kids-home/statistics
   workflow_dispatch:
 
 concurrency:
