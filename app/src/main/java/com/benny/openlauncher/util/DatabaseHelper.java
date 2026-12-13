@@ -350,6 +350,61 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         }
     }
 
+    /** Usage totals grouped by app package for an inclusive ISO date range. */
+    public List<KidUsageSummary> getKidUsageByApp(String startDay, String endDay) {
+        List<KidUsageSummary> rows = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT package_name, COALESCE(SUM(used_seconds), 0) AS total_seconds " +
+                        "FROM kid_usage_daily WHERE day >= ? AND day <= ? " +
+                        "GROUP BY package_name ORDER BY total_seconds DESC, package_name ASC",
+                new String[]{startDay, endDay});
+        try {
+            while (cursor.moveToNext()) {
+                rows.add(new KidUsageSummary(cursor.getString(0), cursor.getString(0),
+                        cursor.getInt(1)));
+            }
+        } finally {
+            cursor.close();
+        }
+        return rows;
+    }
+
+    /** Usage totals grouped by the current parent-assigned app group. */
+    public List<KidUsageSummary> getKidUsageByGroup(String startDay, String endDay) {
+        List<KidUsageSummary> rows = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT g.name, COALESCE(SUM(u.used_seconds), 0) AS total_seconds " +
+                        "FROM kid_groups g " +
+                        "LEFT JOIN (SELECT DISTINCT group_id, package_name FROM kid_allowed_apps " +
+                        "WHERE group_id IS NOT NULL) a ON a.group_id = g.id " +
+                        "LEFT JOIN (SELECT package_name, SUM(used_seconds) AS used_seconds " +
+                        "FROM kid_usage_daily WHERE day >= ? AND day <= ? " +
+                        "GROUP BY package_name) u ON u.package_name = a.package_name " +
+                        "GROUP BY g.id, g.name ORDER BY total_seconds DESC, g.position ASC",
+                new String[]{startDay, endDay});
+        try {
+            while (cursor.moveToNext()) {
+                rows.add(new KidUsageSummary(cursor.getString(0), cursor.getString(0),
+                        cursor.getInt(1)));
+            }
+        } finally {
+            cursor.close();
+        }
+        return rows;
+    }
+
+    public static final class KidUsageSummary {
+        public final String key;
+        public final String label;
+        public final int usedSeconds;
+
+        public KidUsageSummary(String key, String label, int usedSeconds) {
+            this.key = key;
+            this.label = label;
+            this.usedSeconds = Math.max(0, usedSeconds);
+        }
+    }
+
     public static final class KidTimeLimit {
         public final String scopeType;
         public final String scopeId;

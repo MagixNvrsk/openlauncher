@@ -31,6 +31,9 @@ import android.os.Build;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.text.SimpleDateFormat;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -301,6 +304,16 @@ public final class KidsParentActivity extends Activity {
         timeLimits.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { showTimeLimitMenu(); }
         });
+
+        Button usageStats = new Button(this);
+        usageStats.setText("Статистика использования");
+        usageStats.setTextSize(15);
+        root.addView(usageStats, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        usageStats.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showUsageStatistics(); }
+        });
+
 
         TextView help = new TextView(this);
         help.setText("Отметьте приложения, которые ребёнок сможет запускать в выбранной группе. Новые приложения скрыты, пока вы их не разрешите.");
@@ -701,6 +714,77 @@ public final class KidsParentActivity extends Activity {
         } else {
             appList.removeAllViews();
         }
+    }
+
+    /** Shows local usage summaries for today and the rolling seven-day period. */
+    private void showUsageStatistics() {
+        Calendar today = Calendar.getInstance();
+        Calendar weekStart = (Calendar) today.clone();
+        weekStart.add(Calendar.DAY_OF_YEAR, -6);
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd",
+                java.util.Locale.US);
+        String todayKey = format.format(today.getTime());
+        String weekKey = format.format(weekStart.getTime());
+        StringBuilder report = new StringBuilder();
+        report.append("СЕГОДНЯ · ").append(todayKey).append("\n");
+        appendUsageSection(report, "По группам", database.getKidUsageByGroup(todayKey, todayKey), false);
+        appendUsageSection(report, "По приложениям", database.getKidUsageByApp(todayKey, todayKey), true);
+        report.append("\nПОСЛЕДНИЕ 7 ДНЕЙ · ").append(weekKey)
+                .append(" — ").append(todayKey).append("\n");
+        appendUsageSection(report, "По группам", database.getKidUsageByGroup(weekKey, todayKey), false);
+        appendUsageSection(report, "По приложениям", database.getKidUsageByApp(weekKey, todayKey), true);
+
+        TextView body = new TextView(this);
+        body.setText(report.toString());
+        body.setTextSize(15);
+        body.setTextColor(0xff263653);
+        body.setPadding(dp(18), dp(12), dp(18), dp(12));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(body);
+        new AlertDialog.Builder(this)
+                .setTitle("Статистика времени")
+                .setView(scroll)
+                .setPositiveButton("Закрыть", null)
+                .show();
+    }
+
+    private void appendUsageSection(StringBuilder report, String heading,
+                                    List<DatabaseHelper.KidUsageSummary> rows,
+                                    boolean resolveAppLabels) {
+        report.append("\n").append(heading).append(":\n");
+        if (rows.isEmpty()) {
+            report.append("  Пока нет данных.\n");
+            return;
+        }
+        PackageManager pm = getPackageManager();
+        int shown = 0;
+        for (DatabaseHelper.KidUsageSummary row : rows) {
+            if (row.usedSeconds <= 0) continue;
+            String label = row.label;
+            if (resolveAppLabels) {
+                try {
+                    label = pm.getApplicationInfo(row.key, 0).loadLabel(pm).toString();
+                } catch (PackageManager.NameNotFoundException ignored) {
+                    label = row.key;
+                } catch (RuntimeException ignored) {
+                    label = row.key;
+                }
+            }
+            report.append("  • ").append(label).append(" — ")
+                    .append(formatUsageDuration(row.usedSeconds)).append("\n");
+            shown++;
+        }
+        if (shown == 0) report.append("  Пока нет данных.\n");
+    }
+
+    private String formatUsageDuration(int seconds) {
+        int safe = Math.max(0, seconds);
+        int hours = safe / 3600;
+        int minutes = (safe % 3600) / 60;
+        int remainder = safe % 60;
+        if (hours > 0) return hours + " ч " + minutes + " мин";
+        if (minutes > 0) return minutes + " мин " + remainder + " с";
+        return remainder + " с";
     }
 
     private void loadLaunchableApps() {

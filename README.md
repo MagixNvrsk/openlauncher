@@ -9,11 +9,12 @@ This repository is being adapted into **KidsHome**, a child-focused Android home
 - [x] First child HOME shell added on `kids-home/preparation`: HOME intent filter, Android 11+ launcher query visibility, allowlist-only app tiles, three horizontal pages and five-slot dock shell.
 - [x] First parent PIN gate, default groups and app approval picker with per-group assignment.
 - [x] Parent daily-limit editor for total device use, a group, or an approved app (CI #69 passed).
-- [ ] Usage tracking service and launch-time quota enforcement (implemented on branch; awaiting CI/device verification).
-- [ ] Schedule/day-of-week UI, in-app expiry handling, wallpapers/themes, calls and SMS.
+- [x] Local usage tracking and launch-time quota enforcement (CI #77 passed; still requires device verification).
+- [x] Weekly day/time schedule editor and launch-time schedule enforcement (CI #81 passed; still requires device verification).
+- [ ] Parent statistics for today and rolling seven days, in-app expiry handling, wallpapers/themes, calls and SMS.
 - [ ] API 13–35 compatibility migration and device testing.
 
-**Important:** The current branch is an early development build, not a finished parental-control launcher. Parent PIN/app approval, app search, group management, daily-limit editing, local usage collection and pre-launch quota checks are present in the preparation branch. The newest usage-tracking changes are awaiting CI verification. Continuous interruption of an app already running after a quota expires, schedule editing, functional dock actions, calls/SMS and OS-level lock-down are not complete. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
+**Important:** The current branch is an early development build, not a finished parental-control launcher. Parent PIN/app approval, app search, group management, daily-limit editing, local usage collection and pre-launch quota checks are present in the preparation branch. Usage tracking, launch-time quota checks and weekly schedule enforcement have passed CI; real-device verification is still required. Continuous interruption of an app already running after a quota expires, schedule editing, functional dock actions, calls/SMS and OS-level lock-down are not complete. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
 
 ---
 
