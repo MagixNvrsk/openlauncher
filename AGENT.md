@@ -27,7 +27,7 @@
 
 ## Current implementation state (master)
 - KidsHomeActivity is registered as HOME. It displays only explicitly approved package/activity components on up to three horizontal pages, with a 4×5 grid and five-slot dock shell. A HOME-role/settings action is available.
-- Parent mode is PIN-protected. PIN is four digits, stored as salted SHA-256 digest in private SharedPreferences; five failed attempts cause a persisted 30-second lockout. Authenticated settings can change the PIN.
+- Parent mode is PIN-protected. PIN is four digits, stored as salted SHA-256 digest in private SharedPreferences; five failed attempts cause a persisted 30-second lockout. Authenticated settings can change the PIN. A first-run checklist is being added in PR #14 after initial PIN creation; it guides app/group approval, appearance, time limits, usage access and optional contacts.
 - Parent app picker supports search, exact component approval, and assignment to four default groups: Игры, Программы, Обучение, Творчество. Parent can create, rename, delete, and reorder groups. Unapproved/new apps remain hidden.
 - Parent can configure daily limits for total device use, groups, and apps, plus weekly day/time schedules. App schedules override group schedules; total-device schedules remain independent. Overnight schedule tails belong to the previous selected day.
 - Usage statistics show today and a rolling seven-day period by app and group. Group history is calculated using current app-to-group assignments, not historical assignments at the time of use.
@@ -38,11 +38,10 @@
 - CI does not replace device testing. Real-device behavior, OEM differences, usage accounting accuracy, wallpaper picker behavior, and HOME/role flows remain unverified.
 
 ## Known gaps / next stages
-1. First-run parent setup wizard (theme, PIN, groups/apps, optional contacts).
-2. Configurable five dock slots and child-safe tile rearrangement/persistent layout.
-3. OS-level call/SMS screening only where roles, permissions, and device defaults support it; clearly degrade elsewhere.
-4. API 13–35 compatibility migration, dependency/permission audit, and device/API test matrix.
-5. Security review, migration tests, release APK, and real-device verification.
+1. Configurable five dock slots and child-safe tile rearrangement/persistent layout.
+2. OS-level call/SMS screening only where roles, permissions, and device defaults support it; clearly degrade elsewhere.
+3. API 13–35 compatibility migration, dependency/permission audit, and device/API test matrix.
+4. Security review, migration tests, release APK, and real-device verification.
 
 ## Required workflow for every change
 1. Read the relevant source, tests, and current branch version before editing.
