@@ -4,6 +4,7 @@ on:
   # Only the newest commit needs a full SDK install and verification.
   push:
     branches:
+      - master
       - kids-home/preparation
       - kids-home/schedules
   pull_request:
