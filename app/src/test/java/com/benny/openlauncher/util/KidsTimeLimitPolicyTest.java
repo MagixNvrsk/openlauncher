@@ -54,4 +54,37 @@ public class KidsTimeLimitPolicyTest {
         assertFalse(l.isScheduledAt(3, 12 * 60));
         assertFalse(l.isScheduledAt(4, 17 * 60));
     }
+    @Test public void scheduleOnlyLimitBlocksOutsideItsWindow() {
+        KidsTimeLimitPolicy.Limit window = new KidsTimeLimitPolicy.Limit(
+                "group", "learning", 0, 9 * 60, 17 * 60, 0x7f);
+        KidsTimeLimitPolicy.Decision inside = KidsTimeLimitPolicy.evaluate(
+                0, null, 0, window, 0, null, 2, 12 * 60);
+        KidsTimeLimitPolicy.Decision outside = KidsTimeLimitPolicy.evaluate(
+                0, null, 0, window, 0, null, 2, 18 * 60);
+        assertTrue(inside.allowed);
+        assertFalse(outside.allowed);
+        assertEquals("group", outside.blockingScope);
+    }
+
+    @Test public void totalScheduleHasPriorityOverGroupSchedule() {
+        KidsTimeLimitPolicy.Limit total = new KidsTimeLimitPolicy.Limit(
+                "total", "all", 0, 8 * 60, 20 * 60, 0x7f);
+        KidsTimeLimitPolicy.Limit group = new KidsTimeLimitPolicy.Limit(
+                "group", "games", 0, 10 * 60, 18 * 60, 0x7f);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                0, total, 0, group, 0, null, 1, 9 * 60);
+        assertFalse(decision.allowed);
+        assertEquals("total", decision.blockingScope);
+    }
+
+    @Test public void appScheduleOverridesGroupSchedule() {
+        KidsTimeLimitPolicy.Limit group = new KidsTimeLimitPolicy.Limit(
+                "group", "games", 0, 9 * 60, 17 * 60, 0x7f);
+        KidsTimeLimitPolicy.Limit app = new KidsTimeLimitPolicy.Limit(
+                "app", "com.game/Main", 0, 12 * 60, 20 * 60, 0x7f);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                0, null, 0, group, 0, app, 1, 10 * 60);
+        assertTrue(decision.allowed);
+    }
+
 }

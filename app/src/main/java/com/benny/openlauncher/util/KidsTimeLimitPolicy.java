@@ -15,27 +15,37 @@ public final class KidsTimeLimitPolicy {
         public final int startMinute;
         public final int endMinute;
         public final int daysMask;
+        public final boolean hasSchedule;
 
         public Limit(String scopeType, String scopeId, int dailyMinutes) {
-            this(scopeType, scopeId, dailyMinutes, 0, 0, 0x7f);
+            this(scopeType, scopeId, dailyMinutes, 0, 0, 0x7f, false);
         }
 
         public Limit(String scopeType, String scopeId, int dailyMinutes,
                      int startMinute, int endMinute, int daysMask) {
+            this(scopeType, scopeId, dailyMinutes, startMinute, endMinute, daysMask, true);
+        }
+
+        private Limit(String scopeType, String scopeId, int dailyMinutes,
+                      int startMinute, int endMinute, int daysMask, boolean hasSchedule) {
             this.scopeType = scopeType;
             this.scopeId = scopeId;
             this.dailyMinutes = Math.max(0, dailyMinutes);
             this.startMinute = startMinute;
             this.endMinute = endMinute;
             this.daysMask = daysMask & 0x7f;
+            this.hasSchedule = hasSchedule;
         }
 
-        public boolean isEnabled() { return dailyMinutes > 0; }
+        public boolean isEnabled() { return dailyMinutes > 0 || hasSchedule; }
 
         /** Monday is bit 0, Sunday is bit 6. */
         public boolean isScheduledAt(int dayOfWeekMondayZero, int minuteOfDay) {
+            if (!hasSchedule) return true;
             if (dayOfWeekMondayZero < 0 || dayOfWeekMondayZero > 6
                     || minuteOfDay < 0 || minuteOfDay >= 1440) return false;
+            if (startMinute < 0 || startMinute >= 1440
+                    || endMinute < 0 || endMinute >= 1440 || daysMask == 0) return false;
             if (startMinute == endMinute) {
                 return (daysMask & (1 << dayOfWeekMondayZero)) != 0;
             }
@@ -68,28 +78,53 @@ public final class KidsTimeLimitPolicy {
         }
     }
 
-    /**
-     * Calculates the effective allowance. Total is always enforced.
-     * An app limit overrides its group limit; otherwise the group applies.
-     */
+    /** Backwards-compatible daily quota evaluation for callers without a clock. */
     public static Decision evaluate(int usedTotalSeconds, Limit total,
                                     int usedGroupSeconds, Limit group,
                                     int usedAppSeconds, Limit app) {
+        return evaluateInternal(usedTotalSeconds, total, usedGroupSeconds, group,
+                usedAppSeconds, app, -1, -1);
+    }
+
+    /** Evaluates daily quotas and optional weekly time windows. */
+    public static Decision evaluate(int usedTotalSeconds, Limit total,
+                                    int usedGroupSeconds, Limit group,
+                                    int usedAppSeconds, Limit app,
+                                    int dayOfWeekMondayZero, int minuteOfDay) {
+        return evaluateInternal(usedTotalSeconds, total, usedGroupSeconds, group,
+                usedAppSeconds, app, dayOfWeekMondayZero, minuteOfDay);
+    }
+
+    private static Decision evaluateInternal(int usedTotalSeconds, Limit total,
+                                              int usedGroupSeconds, Limit group,
+                                              int usedAppSeconds, Limit app,
+                                              int dayOfWeekMondayZero, int minuteOfDay) {
+        if (total != null && total.isEnabled()
+                && total.hasSchedule
+                && !total.isScheduledAt(dayOfWeekMondayZero, minuteOfDay)) {
+            return new Decision(false, 0, "total", total.scopeId);
+        }
+
+        Limit selected = app != null && app.isEnabled() ? app : group;
+        if (selected != null && selected.hasSchedule
+                && !selected.isScheduledAt(dayOfWeekMondayZero, minuteOfDay)) {
+            return new Decision(false, 0, selected.scopeType, selected.scopeId);
+        }
+
         int remaining = Integer.MAX_VALUE;
         String scope = null;
         String scopeId = null;
 
-        if (total != null && total.isEnabled()) {
+        if (total != null && total.dailyMinutes > 0) {
             int left = remaining(total, usedTotalSeconds);
             remaining = left;
             scope = "total";
             scopeId = total.scopeId;
         }
 
-        Limit selected = app != null && app.isEnabled() ? app : group;
         int selectedUsed = app != null && app.isEnabled()
                 ? usedAppSeconds : usedGroupSeconds;
-        if (selected != null && selected.isEnabled()) {
+        if (selected != null && selected.dailyMinutes > 0) {
             int left = remaining(selected, selectedUsed);
             if (left < remaining) {
                 remaining = left;

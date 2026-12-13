@@ -427,20 +427,91 @@ public final class KidsParentActivity extends Activity {
         final EditText minutesInput = new EditText(this);
         minutesInput.setSingleLine(true);
         minutesInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        minutesInput.setHint("Минут в день (0 — без лимита)");
+        minutesInput.setHint("Минут в день (0 — без дневного лимита)");
         DatabaseHelper.KidTimeLimit existing =
                 database.getKidTimeLimit(scopeType, scopeId);
         if (existing != null && existing.dailyMinutes > 0) {
             minutesInput.setText(String.valueOf(existing.dailyMinutes));
         }
+
+        final CheckBox scheduleEnabled = new CheckBox(this);
+        scheduleEnabled.setText("Разрешать использование только по расписанию");
+        final EditText startInput = new EditText(this);
+        startInput.setSingleLine(true);
+        startInput.setInputType(InputType.TYPE_CLASS_DATETIME);
+        startInput.setHint("Начало, ЧЧ:ММ");
+        startInput.setText("09:00");
+        final EditText endInput = new EditText(this);
+        endInput.setSingleLine(true);
+        endInput.setInputType(InputType.TYPE_CLASS_DATETIME);
+        endInput.setHint("Окончание, ЧЧ:ММ");
+        endInput.setText("20:00");
+
+        final CheckBox[] dayChecks = new CheckBox[7];
+        final String[] dayLabels = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+        LinearLayout days = new LinearLayout(this);
+        days.setOrientation(LinearLayout.HORIZONTAL);
+        int daysMask = 0x7f;
+        int startMinute = 9 * 60;
+        int endMinute = 20 * 60;
+        boolean hasExistingSchedule = false;
+        if (existing != null && existing.scheduleJson != null
+                && existing.scheduleJson.startsWith("v1|")) {
+            String[] parts = existing.scheduleJson.split("\\|");
+            if (parts.length == 4) {
+                try {
+                    daysMask = Integer.parseInt(parts[1]);
+                    startMinute = Integer.parseInt(parts[2]);
+                    endMinute = Integer.parseInt(parts[3]);
+                    hasExistingSchedule = daysMask > 0 && startMinute >= 0
+                            && startMinute < 1440 && endMinute >= 0 && endMinute < 1440;
+                } catch (NumberFormatException ignored) {
+                    hasExistingSchedule = false;
+                }
+            }
+        }
+        if (hasExistingSchedule) {
+            startInput.setText(formatClock(startMinute));
+            endInput.setText(formatClock(endMinute));
+            scheduleEnabled.setChecked(true);
+        }
+        for (int i = 0; i < dayChecks.length; i++) {
+            final int day = i;
+            dayChecks[i] = new CheckBox(this);
+            dayChecks[i].setText(dayLabels[i]);
+            dayChecks[i].setTextSize(12);
+            dayChecks[i].setPadding(0, 0, 0, 0);
+            dayChecks[i].setChecked((daysMask & (1 << i)) != 0);
+            days.addView(dayChecks[i], new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
+
+        final LinearLayout windowRow = new LinearLayout(this);
+        windowRow.setOrientation(LinearLayout.HORIZONTAL);
+        windowRow.addView(startInput, new LinearLayout.LayoutParams(0, dp(52), 1));
+        windowRow.addView(endInput, new LinearLayout.LayoutParams(0, dp(52), 1));
+        View.OnClickListener updateScheduleInputs = new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                boolean enabled = scheduleEnabled.isChecked();
+                startInput.setEnabled(enabled);
+                endInput.setEnabled(enabled);
+                for (CheckBox check : dayChecks) check.setEnabled(enabled);
+            }
+        };
+        scheduleEnabled.setOnClickListener(updateScheduleInputs);
+        updateScheduleInputs.onClick(scheduleEnabled);
+
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(8), dp(20), dp(4));
         content.addView(minutesInput, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(56)));
+        content.addView(scheduleEnabled);
+        content.addView(days);
+        content.addView(windowRow);
         TextView note = new TextView(this);
-        note.setText("Лимит действует суммарно за календарный день. Значение 0 удаляет дневной лимит. Расписание по дням и часам будет добавлено отдельно.");
-        note.setTextSize(14);
+        note.setText("Расписание задаёт разрешённые часы в выбранные дни. Например, 22:00–06:00 означает ночное окно до следующего утра. Одинаковое начало и окончание — весь выбранный день.");
+        note.setTextSize(13);
         note.setPadding(0, dp(8), 0, 0);
         content.addView(note);
         new AlertDialog.Builder(this)
@@ -463,10 +534,27 @@ public final class KidsParentActivity extends Activity {
                                     Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        String schedule = existingSchedule(scopeType, scopeId);
+                        String schedule = null;
+                        if (scheduleEnabled.isChecked()) {
+                            int mask = 0;
+                            for (int i = 0; i < dayChecks.length; i++) {
+                                if (dayChecks[i].isChecked()) mask |= (1 << i);
+                            }
+                            int start = parseClock(startInput.getText().toString());
+                            int end = parseClock(endInput.getText().toString());
+                            if (mask == 0 || start < 0 || end < 0) {
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Выберите дни и укажите время в формате ЧЧ:ММ.",
+                                        Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            schedule = "v1|" + mask + "|" + start + "|" + end;
+                        }
                         database.setKidTimeLimit(scopeType, scopeId, minutes, schedule);
-                        Toast.makeText(KidsParentActivity.this, minutes == 0
-                                ? "Дневной лимит отключён." : "Дневной лимит сохранён.",
+                        Toast.makeText(KidsParentActivity.this,
+                                minutes == 0 && schedule == null
+                                        ? "Ограничение удалено."
+                                        : "Ограничение сохранено.",
                                 Toast.LENGTH_SHORT).show();
                     }
                 })
@@ -474,9 +562,21 @@ public final class KidsParentActivity extends Activity {
                 .show();
     }
 
-    private String existingSchedule(String scopeType, String scopeId) {
-        DatabaseHelper.KidTimeLimit current = database.getKidTimeLimit(scopeType, scopeId);
-        return current == null ? null : current.scheduleJson;
+    private int parseClock(String value) {
+        if (value == null || !value.matches("\\\\d{2}:\\\\d{2}")) return -1;
+        try {
+            int hour = Integer.parseInt(value.substring(0, 2));
+            int minute = Integer.parseInt(value.substring(3, 5));
+            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return -1;
+            return hour * 60 + minute;
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    private String formatClock(int minuteOfDay) {
+        return String.format(java.util.Locale.US, "%02d:%02d",
+                minuteOfDay / 60, minuteOfDay % 60);
     }
 
     private void showGroupManager() {
