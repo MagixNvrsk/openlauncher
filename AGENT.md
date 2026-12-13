@@ -31,7 +31,7 @@
 3. Usage tracking, schedules, daily limits, friendly blocking, active-app monitoring and statistics.
 4. System-app dock actions (dialer, SMS composer, camera, image picker); parent-managed contact allowlists and communication restrictions remain separate work.
 4. Parent-managed local contact allowlist; child dock opens dialer/SMS composer only after a parent-approved contact is selected. This does not prevent bypass through other apps.
-5. Boys/girls themes, six built-in wallpapers, gallery wallpaper selection and animations.
+5. Six built-in offline gradient wallpapers with parent selection and matching header colors. Gallery wallpaper selection, decorative illustrations and animations remain future work.
 6. OS-level call/SMS screening only where Android roles, permissions and device defaults support it; document unsupported versions.
 7. Device/API compatibility tests, migration tests, security review and release APK.
 6. Parent PIN, first-run wizard, parent settings, rate limiting for failed PIN attempts.
