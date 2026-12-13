@@ -107,6 +107,16 @@ KidsHome persistence should add versioned tables for app-to-group assignment, al
 usage totals, time limits/schedules, contacts/number lists, dock configuration and pending
 extra-time requests. Do not overload the current `home` item table with unrelated records.
 
+## Usage collection and daily quotas
+
+- `service/KidsUsageTrackingService.java` is a local foreground service started by `KidsHomeActivity`.
+- API 21+ reads daily per-package foreground totals from `UsageStatsManager`. The parent must explicitly grant Usage Access through `Settings.ACTION_USAGE_ACCESS_SETTINGS`; cumulative snapshots and sub-second remainder are stored in private SharedPreferences, and deltas are added to `kid_usage_daily`.
+- API 17–20 polls the top task through `ActivityManager.getRunningTasks(1)` every five seconds, with `GET_TASKS` declared and a screen-off receiver pausing the counter. This is a legacy best-effort path and must be tested on real devices/OEM builds.
+- The service keeps a foreground notification while collecting. No network or analytics SDK is used.
+- `DatabaseHelper` provides per-package daily totals, group totals (distinct packages assigned to the group), and component-to-group lookup.
+- `KidsHomeActivity` evaluates total, group and app daily quotas before launching a child tile. An app quota replaces its group quota; the total quota remains an independent ceiling. When blocked, a child-friendly dialog asks the child to contact a parent.
+- Current limitation: the gate runs before launch only. It does not yet force-stop or cover an app already in the foreground when a quota is reached. The parent UI currently edits daily minutes only; weekly schedules and time windows are not yet wired to storage/evaluation.
+
 ## Settings and parental-control entry points
 
 - `activity/SettingsActivity.java` — current multi-fragment settings host.

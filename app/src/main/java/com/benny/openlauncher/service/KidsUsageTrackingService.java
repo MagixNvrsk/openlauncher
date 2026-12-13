@@ -169,7 +169,7 @@ public final class KidsUsageTrackingService extends Service {
             if (packageName == null || packageName.equals(getPackageName())) continue;
             long totalMs = Math.max(0L, stat.getTotalTimeInForeground());
             String key = day + "|" + packageName;
-            long previous = prefs.getLong(key, totalMs);
+            long previous = prefs.getLong(key, 0L);
             long delta = Math.max(0L, totalMs - previous);
             long remainder = prefs.getLong(key + "|remainder", 0L);
             long combined = delta + remainder;
