@@ -321,6 +321,35 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         }
     }
 
+    /** Returns the group assigned to an approved launcher component, or -1. */
+    public long getKidGroupIdForComponent(String component) {
+        if (component == null) return -1L;
+        int separator = component.indexOf('/');
+        if (separator <= 0 || separator == component.length() - 1) return -1L;
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT group_id FROM kid_allowed_apps WHERE package_name = ? AND activity_name = ?",
+                new String[]{component.substring(0, separator), component.substring(separator + 1)});
+        try {
+            return cursor.moveToFirst() && !cursor.isNull(0) ? cursor.getLong(0) : -1L;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    /** Sum of today's tracked package usage for all apps currently assigned to a group. */
+    public int getKidGroupUsageSeconds(String day, long groupId) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(u.used_seconds), 0) FROM kid_usage_daily u " +
+                        "INNER JOIN kid_allowed_apps a ON a.package_name = u.package_name " +
+                        "WHERE u.day = ? AND a.group_id = ?",
+                new String[]{day, String.valueOf(groupId)});
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
     public static final class KidTimeLimit {
         public final String scopeType;
         public final String scopeId;
