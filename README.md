@@ -11,10 +11,11 @@ This repository is being adapted into **KidsHome**, a child-focused Android home
 - [x] Parent daily-limit editor for total device use, a group, or an approved app (CI #69 passed).
 - [x] Local usage tracking and launch-time quota enforcement (CI #77 passed; still requires device verification).
 - [x] Weekly day/time schedule editor and launch-time schedule enforcement (CI #81 passed; still requires device verification).
-- [ ] Parent statistics for today and rolling seven days, in-app expiry handling, wallpapers/themes, calls and SMS.
+- [x] Parent statistics for today and rolling seven days (CI verified in run #82).
+- [ ] Active-app quota monitor (best-effort alert/return-to-home path; requires CI and device verification), wallpapers/themes, calls and SMS.
 - [ ] API 13–35 compatibility migration and device testing.
 
-**Important:** The current branch is an early development build, not a finished parental-control launcher. Parent PIN/app approval, app search, group management, daily-limit editing, local usage collection and pre-launch quota checks are present in the preparation branch. Usage tracking, launch-time quota checks and weekly schedule enforcement have passed CI; real-device verification is still required. Continuous interruption of an app already running after a quota expires, schedule editing, functional dock actions, calls/SMS and OS-level lock-down are not complete. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
+**Important:** The current branch is an early development build, not a finished parental-control launcher. Parent PIN/app approval, app search, group management, daily-limit editing, local usage collection and pre-launch quota checks are present in the preparation branch. Usage tracking, launch-time quota checks and weekly schedule enforcement have passed CI; real-device verification is still required. Continuous interruption is best-effort only: Android 10+ restricts background activity launches, so KidsHome posts a notification requiring a tap; older releases attempt to return to HOME. This is not a guaranteed force-stop or secure lock. Functional dock actions, calls/SMS and OS-level lock-down are not complete. Do not treat the current APK as a secure child lock-down solution. The upstream OpenLauncher project was discontinued; the historical upstream description is retained below.
 
 ---
 
