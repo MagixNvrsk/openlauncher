@@ -10,6 +10,10 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.BitmapDrawable;
+import java.io.File;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -128,7 +132,18 @@ public final class KidsHomeActivity extends Activity {
                 getSharedPreferences(com.benny.openlauncher.util.KidsHomeThemes.PREFS,
                         MODE_PRIVATE).getInt(
                         com.benny.openlauncher.util.KidsHomeThemes.KEY_THEME, 0));
-        root.setBackground(com.benny.openlauncher.util.KidsHomeThemes.wallpaper(theme));
+        android.content.SharedPreferences appearancePrefs = getSharedPreferences(
+                com.benny.openlauncher.util.KidsHomeThemes.PREFS, MODE_PRIVATE);
+        File customWallpaper = new File(getFilesDir(), "kid-home-wallpaper.jpg");
+        Bitmap customBitmap = appearancePrefs.getBoolean("custom_wallpaper", false)
+                ? decodeWallpaper(customWallpaper) : null;
+        if (customBitmap != null) {
+            BitmapDrawable photo = new BitmapDrawable(getResources(), customBitmap);
+            photo.setGravity(Gravity.FILL);
+            root.setBackgroundDrawable(photo);
+        } else {
+            root.setBackground(com.benny.openlauncher.util.KidsHomeThemes.wallpaper(theme));
+        }
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -188,6 +203,25 @@ public final class KidsHomeActivity extends Activity {
 
         root.addView(createDock());
         return root;
+    }
+
+    private Bitmap decodeWallpaper(File file) {
+        if (!file.isFile()) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        try {
+            return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        } catch (OutOfMemoryError ignored) {
+            return null;
+        }
     }
 
     private View createPage(int page, int pageWidth) {
