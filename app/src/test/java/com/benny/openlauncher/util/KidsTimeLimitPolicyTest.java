@@ -80,7 +80,7 @@ public class KidsTimeLimitPolicyTest {
         KidsTimeLimitPolicy.Limit group = new KidsTimeLimitPolicy.Limit(
                 "group", "games", 0, 10 * 60, 18 * 60, 0x7f);
         KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
-                0, total, 0, group, 0, null, 1, 9 * 60);
+                0, total, 0, group, 0, null, 1, 21 * 60);
         assertFalse(decision.allowed);
         assertEquals("total", decision.blockingScope);
     }
@@ -91,7 +91,7 @@ public class KidsTimeLimitPolicyTest {
         KidsTimeLimitPolicy.Limit app = new KidsTimeLimitPolicy.Limit(
                 "app", "com.game/Main", 0, 12 * 60, 20 * 60, 0x7f);
         KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
-                0, null, 0, group, 0, app, 1, 10 * 60);
+                0, null, 0, group, 0, app, 1, 19 * 60);
         assertTrue(decision.allowed);
     }
 
