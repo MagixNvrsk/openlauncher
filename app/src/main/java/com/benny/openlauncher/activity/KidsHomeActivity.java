@@ -25,6 +25,7 @@ import android.widget.TextView;
 
 import com.benny.openlauncher.model.App;
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.service.KidsUsageTrackingService;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -72,6 +73,11 @@ public final class KidsHomeActivity extends Activity {
             approvedApps.clear();
             loadApprovedApps();
             setContentView(createContent());
+            if (Build.VERSION.SDK_INT < 21 || KidsUsageTrackingService.hasUsageAccess(this)) {
+                Intent tracking = new Intent(this, KidsUsageTrackingService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(tracking);
+                else startService(tracking);
+            }
         }
     }
 
