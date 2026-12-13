@@ -52,6 +52,8 @@ public final class KidsUsageTrackingService extends Service {
     private long legacyRemainderMs;
     private DatabaseHelper database;
     private String lastBlockedComponent;
+    private String lastKnownForegroundPackage;
+    private String lastKnownForegroundClass;
 
     private final Runnable poller = new Runnable() {
         @Override public void run() {
@@ -207,8 +209,8 @@ public final class KidsUsageTrackingService extends Service {
         long now = System.currentTimeMillis();
         UsageEvents events = manager.queryEvents(Math.max(0L, now - 120000L), now);
         if (events == null) return;
-        String foregroundPackage = null;
-        String foregroundClass = null;
+        String foregroundPackage = lastKnownForegroundPackage;
+        String foregroundClass = lastKnownForegroundClass;
         UsageEvents.Event event = new UsageEvents.Event();
         while (events.hasNextEvent()) {
             events.getNextEvent(event);
@@ -228,6 +230,8 @@ public final class KidsUsageTrackingService extends Service {
                 foregroundClass = null;
             }
         }
+        lastKnownForegroundPackage = foregroundPackage;
+        lastKnownForegroundClass = foregroundClass;
         if (foregroundPackage == null || foregroundPackage.equals(getPackageName())) {
             lastBlockedComponent = null;
             return;
