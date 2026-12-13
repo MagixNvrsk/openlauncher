@@ -278,8 +278,11 @@ public final class KidsHomeActivity extends Activity {
         int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
         int usedApp = database.getKidUsageSeconds(day,
                 component.substring(0, component.indexOf('/')));
+        Calendar now = Calendar.getInstance();
+        int dayOfWeek = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        int minuteOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
         KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
-                usedTotal, total, usedGroup, group, usedApp, app);
+                usedTotal, total, usedGroup, group, usedApp, app, dayOfWeek, minuteOfDay);
         if (decision.allowed) return true;
         String reason;
         if ("total".equals(decision.blockingScope)) {
@@ -298,7 +301,24 @@ public final class KidsHomeActivity extends Activity {
     }
 
     private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row) {
-        if (row == null || row.dailyMinutes <= 0) return null;
+        if (row == null) return null;
+        String encoded = row.scheduleJson;
+        if (encoded != null && encoded.startsWith("v1|")) {
+            String[] parts = encoded.split("\\|");
+            if (parts.length == 4) {
+                try {
+                    int mask = Integer.parseInt(parts[1]);
+                    int start = Integer.parseInt(parts[2]);
+                    int end = Integer.parseInt(parts[3]);
+                    if (mask > 0 && mask <= 0x7f && start >= 0 && start < 1440
+                            && end >= 0 && end < 1440) {
+                        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId,
+                                row.dailyMinutes, start, end, mask);
+                    }
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        if (row.dailyMinutes <= 0) return null;
         return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes);
     }
 

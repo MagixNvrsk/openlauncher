@@ -115,7 +115,7 @@ extra-time requests. Do not overload the current `home` item table with unrelate
 - The service keeps a foreground notification while collecting. No network or analytics SDK is used.
 - `DatabaseHelper` provides per-package daily totals, group totals (distinct packages assigned to the group), and component-to-group lookup.
 - `KidsHomeActivity` evaluates total, group and app daily quotas before launching a child tile. An app quota replaces its group quota; the total quota remains an independent ceiling. When blocked, a child-friendly dialog asks the child to contact a parent.
-- Current limitation: the gate runs before launch only. It does not yet force-stop or cover an app already in the foreground when a quota is reached. The parent UI currently edits daily minutes only; weekly schedules and time windows are not yet wired to storage/evaluation.
+- Current limitation: the gate runs before launch only. It does not yet force-stop or cover an app already in the foreground when a quota is reached. The parent UI stores weekly schedules as `v1|daysMask|startMinute|endMinute` alongside daily quotas. The policy evaluates weekday/time windows before launch; Monday is bit 0, Sunday bit 6, and overnight tails belong to the start day. App schedules override group schedules while total-device schedules remain independent. Schedules can be saved without a daily quota. This implementation still requires CI and device verification.
 
 ## Settings and parental-control entry points
 
