@@ -325,6 +325,12 @@ public final class KidsHomeActivity extends Activity {
         int minuteOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
         KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
                 usedTotal, total, usedGroup, group, usedApp, app, dayOfWeek, minuteOfDay);
+        boolean scheduleOpen = total == null || !total.hasSchedule
+                || total.isScheduledAt(dayOfWeek, minuteOfDay);
+        KidsTimeLimitPolicy.Limit selectedWindow = app != null && app.isEnabled() ? app : group;
+        if (scheduleOpen && selectedWindow != null && selectedWindow.hasSchedule) {
+            scheduleOpen = selectedWindow.isScheduledAt(dayOfWeek, minuteOfDay);
+        }
         if (decision.allowed) return true;
         String reason;
         if ("total".equals(decision.blockingScope)) {
@@ -336,10 +342,16 @@ public final class KidsHomeActivity extends Activity {
         }
         final String requestScope = decision.blockingScope == null ? "total" : decision.blockingScope;
         final String requestScopeId = decision.blockingScopeId == null ? "all" : decision.blockingScopeId;
-        new AlertDialog.Builder(this).setTitle("Время для отдыха")
-                .setMessage(reason + "\nМожно отправить родителям запрос на дополнительное время.")
-                .setPositiveButton("Понятно", null)
-                .setNeutralButton("Попросить время", (dialog, which) -> showExtraTimeRequest(requestScope, requestScopeId, day)).show();
+        AlertDialog.Builder blockedDialog = new AlertDialog.Builder(this).setTitle("Время для отдыха")
+                .setMessage(reason + (scheduleOpen
+                        ? "\nМожно отправить родителям запрос на дополнительное время."
+                        : "\nСейчас действует расписание запрета. Запрос дополнительного дневного времени его не изменит."));
+        blockedDialog.setPositiveButton("Понятно", null);
+        if (scheduleOpen) {
+            blockedDialog.setNeutralButton("Попросить время",
+                    (dialog, which) -> showExtraTimeRequest(requestScope, requestScopeId, day));
+        }
+        blockedDialog.show();
         return false;
     }
 
