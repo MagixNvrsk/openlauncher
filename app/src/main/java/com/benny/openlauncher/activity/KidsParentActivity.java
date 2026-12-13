@@ -52,6 +52,7 @@ public final class KidsParentActivity extends Activity {
     private static final String PREFS = "kid_parent_security";
     private static final String KEY_SALT = "pin_salt";
     private static final String KEY_HASH = "pin_hash";
+    private static final String KEY_FIRST_RUN_SETUP_COMPLETE = "first_run_setup_complete";
     private static final int WALLPAPER_PICK_REQUEST = 4301;
     private static final String KEY_CUSTOM_WALLPAPER = "custom_wallpaper";
     private static final String WALLPAPER_FILE = "kid-home-wallpaper.jpg";
@@ -187,6 +188,8 @@ public final class KidsParentActivity extends Activity {
                             return;
                         }
                         savePin(firstPin);
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, false).apply();
                         showParentSettings();
                     }
                 })
@@ -255,6 +258,76 @@ public final class KidsParentActivity extends Activity {
         heading.setTextColor(0xff263653);
         heading.setPadding(0, 0, 0, dp(12));
         root.addView(heading);
+
+        SharedPreferences parentPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!parentPrefs.getBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, true)) {
+            LinearLayout setupPanel = new LinearLayout(this);
+            setupPanel.setOrientation(LinearLayout.VERTICAL);
+            setupPanel.setPadding(dp(12), dp(10), dp(12), dp(10));
+            setupPanel.setBackgroundColor(0xffe4edff);
+
+            TextView setupTitle = new TextView(this);
+            setupTitle.setText("Первичная настройка KidsHome");
+            setupTitle.setTextSize(19);
+            setupTitle.setTextColor(0xff263653);
+            setupTitle.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+            setupPanel.addView(setupTitle);
+
+            int approvedCount = database.getKidAllowedAppComponents().size();
+            int contactsCount = database.getKidAllowedContacts().size();
+            String usageStatus = Build.VERSION.SDK_INT >= 21
+                    ? (KidsUsageTrackingService.hasUsageAccess(this) ? "разрешён" : "ещё не разрешён")
+                    : "совместимый режим Android";
+            TextView setupSummary = new TextView(this);
+            setupSummary.setText("1. PIN родителя создан.\n"
+                    + "2. Групп приложений: " + groupNames.size() + ". Разрешённых приложений: "
+                    + approvedCount + ". Выберите их ниже и нажмите «Сохранить разрешения».\n"
+                    + "3. Учёт времени: " + usageStatus + ".\n"
+                    + "4. Разрешённых контактов: " + contactsCount
+                    + " (необязательно; список настраивается ниже).\n"
+                    + "5. Выберите оформление и при необходимости задайте ограничения времени. "
+                    + "Все параметры можно изменить позднее.");
+            setupSummary.setTextSize(14);
+            setupSummary.setTextColor(0xff35445f);
+            setupSummary.setPadding(0, dp(8), 0, dp(8));
+            setupPanel.addView(setupSummary);
+
+            Button chooseAppearance = new Button(this);
+            chooseAppearance.setText("Выбрать обои и оформление");
+            chooseAppearance.setTextSize(14);
+            setupPanel.addView(chooseAppearance, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
+            chooseAppearance.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) { showAppearancePicker(); }
+            });
+
+            Button configureLimits = new Button(this);
+            configureLimits.setText("Настроить ограничения времени");
+            configureLimits.setTextSize(14);
+            setupPanel.addView(configureLimits, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
+            configureLimits.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) { showTimeLimitMenu(); }
+            });
+
+            Button finishSetup = new Button(this);
+            finishSetup.setText("Завершить первичную настройку");
+            finishSetup.setTextSize(14);
+            setupPanel.addView(finishSetup, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+            finishSetup.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, true).apply();
+                    Toast.makeText(KidsParentActivity.this,
+                            "Первичная настройка завершена. Параметры можно менять в любое время.",
+                            Toast.LENGTH_LONG).show();
+                    showParentSettings();
+                }
+            });
+            root.addView(setupPanel, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
 
         TextView groupLabel = new TextView(this);
         groupLabel.setText("Группа");
