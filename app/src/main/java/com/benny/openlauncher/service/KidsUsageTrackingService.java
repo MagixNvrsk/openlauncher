@@ -25,6 +25,7 @@ import android.provider.Settings;
 import com.benny.openlauncher.R;
 import com.benny.openlauncher.activity.KidsHomeActivity;
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsTimeLimitPolicy;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -257,7 +258,7 @@ public final class KidsUsageTrackingService extends Service {
         if (row == null) return null;
         String encoded = row.scheduleJson;
         if (encoded != null && encoded.startsWith("v1|")) {
-            String[] parts = encoded.split("\\\\|");
+            String[] parts = encoded.split("\\|");
             if (parts.length == 4) {
                 try {
                     int mask = Integer.parseInt(parts[1]);
