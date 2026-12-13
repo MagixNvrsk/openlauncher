@@ -563,7 +563,7 @@ public final class KidsParentActivity extends Activity {
     }
 
     private int parseClock(String value) {
-        if (value == null || !value.matches("\\\\d{2}:\\\\d{2}")) return -1;
+        if (value == null || !value.matches("\\d{2}:\\d{2}")) return -1;
         try {
             int hour = Integer.parseInt(value.substring(0, 2));
             int minute = Integer.parseInt(value.substring(3, 5));

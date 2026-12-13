@@ -5,9 +5,11 @@ on:
   push:
     branches:
       - kids-home/preparation
+      - kids-home/schedules
   pull_request:
     branches:
       - kids-home/preparation
+      - kids-home/schedules
   workflow_dispatch:
 
 concurrency:

@@ -99,14 +99,16 @@ public final class KidsTimeLimitPolicy {
                                               int usedGroupSeconds, Limit group,
                                               int usedAppSeconds, Limit app,
                                               int dayOfWeekMondayZero, int minuteOfDay) {
-        if (total != null && total.isEnabled()
+        boolean hasClock = dayOfWeekMondayZero >= 0 && dayOfWeekMondayZero <= 6
+                && minuteOfDay >= 0 && minuteOfDay < 1440;
+        if (hasClock && total != null && total.isEnabled()
                 && total.hasSchedule
                 && !total.isScheduledAt(dayOfWeekMondayZero, minuteOfDay)) {
             return new Decision(false, 0, "total", total.scopeId);
         }
 
         Limit selected = app != null && app.isEnabled() ? app : group;
-        if (selected != null && selected.hasSchedule
+        if (hasClock && selected != null && selected.hasSchedule
                 && !selected.isScheduledAt(dayOfWeekMondayZero, minuteOfDay)) {
             return new Decision(false, 0, selected.scopeType, selected.scopeId);
         }

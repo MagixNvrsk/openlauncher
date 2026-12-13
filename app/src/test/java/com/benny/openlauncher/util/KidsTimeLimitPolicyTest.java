@@ -54,6 +54,14 @@ public class KidsTimeLimitPolicyTest {
         assertFalse(l.isScheduledAt(3, 12 * 60));
         assertFalse(l.isScheduledAt(4, 17 * 60));
     }
+    @Test public void legacyEvaluateOverloadDoesNotApplyClockWindows() {
+        KidsTimeLimitPolicy.Limit window = new KidsTimeLimitPolicy.Limit(
+                "group", "learning", 0, 9 * 60, 17 * 60, 0x7f);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                0, null, 0, window, 0, null);
+        assertTrue(decision.allowed);
+    }
+
     @Test public void scheduleOnlyLimitBlocksOutsideItsWindow() {
         KidsTimeLimitPolicy.Limit window = new KidsTimeLimitPolicy.Limit(
                 "group", "learning", 0, 9 * 60, 17 * 60, 0x7f);
