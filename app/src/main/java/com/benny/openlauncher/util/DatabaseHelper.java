@@ -340,8 +340,8 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     public int getKidGroupUsageSeconds(String day, long groupId) {
         Cursor cursor = getReadableDatabase().rawQuery(
                 "SELECT COALESCE(SUM(u.used_seconds), 0) FROM kid_usage_daily u " +
-                        "INNER JOIN kid_allowed_apps a ON a.package_name = u.package_name " +
-                        "WHERE u.day = ? AND a.group_id = ?",
+                        "WHERE u.day = ? AND u.package_name IN " +
+                        "(SELECT DISTINCT package_name FROM kid_allowed_apps WHERE group_id = ?)",
                 new String[]{day, String.valueOf(groupId)});
         try {
             return cursor.moveToFirst() ? cursor.getInt(0) : 0;
