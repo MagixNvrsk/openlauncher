@@ -25,6 +25,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.service.KidsUsageTrackingService;
+import android.os.Build;
 
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -259,6 +261,36 @@ public final class KidsParentActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         manageGroups.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { showGroupManager(); }
+        });
+
+        Button usageAccess = new Button(this);
+        usageAccess.setText(Build.VERSION.SDK_INT >= 21
+                ? (KidsUsageTrackingService.hasUsageAccess(this)
+                    ? "Учёт времени: разрешён" : "Разрешить учёт времени")
+                : "Учёт времени: совместимый режим");
+        usageAccess.setTextSize(15);
+        root.addView(usageAccess, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        usageAccess.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (Build.VERSION.SDK_INT >= 21
+                        && !KidsUsageTrackingService.hasUsageAccess(KidsParentActivity.this)) {
+                    new AlertDialog.Builder(KidsParentActivity.this)
+                            .setTitle("Доступ к статистике")
+                            .setMessage("Для подсчёта времени Android должен разрешить KidsHome доступ к статистике использования приложений. Данные остаются на устройстве.")
+                            .setPositiveButton("Открыть настройки", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface dialog, int which) {
+                                    KidsUsageTrackingService.openUsageAccessSettings(KidsParentActivity.this);
+                                }
+                            })
+                            .setNegativeButton("Отмена", null)
+                            .show();
+                } else {
+                    Toast.makeText(KidsParentActivity.this,
+                            "Учёт времени запускается на главном экране KidsHome.",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
         });
 
         Button timeLimits = new Button(this);
