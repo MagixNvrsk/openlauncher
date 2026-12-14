@@ -47,7 +47,12 @@ allprojects {
         mavenCentral()
     }
 
-    tasks.matching { task -> task.name.matches('.*generate.*Resources') }.all {
+    // The copied root documentation files are consumed both by resource
+    // generation and by AGP's source-set path mapping. Declare the dependency
+    // explicitly for Gradle 8 task validation.
+    tasks.matching { task ->
+        task.name.matches('.*(generate.*Resources|map.*SourceSetPaths)')
+    }.all {
         task -> task.dependsOn copyRepoFiles
     }
 
@@ -85,7 +90,7 @@ static String findUsedAndroidLocales() {
             }
         }
     }
-    return '{' + langs.collect { "\"${it}\"" }.join(",") + '}'
+    return '{' + langs.collect { "\" ${it}\"" }.join(",") + '}'
 }
 
 ext.getGitHash = { ->
