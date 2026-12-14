@@ -16,6 +16,7 @@ on:
       - kids-home/schedules
       - kids-home/statistics
       - kids-home/toolchain-agp86-api35
+      - kids-home/toolchain-agp811-api36
   workflow_dispatch:
 
 concurrency:
