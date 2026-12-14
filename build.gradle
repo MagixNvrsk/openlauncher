@@ -90,7 +90,7 @@ static String findUsedAndroidLocales() {
             }
         }
     }
-    return '{' + langs.collect { "\" ${it}\"" }.join(",") + '}'
+    return '{' + langs.collect { "\\"${it}\\"" }.join(",") + '}'
 }
 
 ext.getGitHash = { ->
