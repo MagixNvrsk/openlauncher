@@ -19,8 +19,8 @@
 
 ## Platform requirements and known baseline
 - Product target: Java, minSdk 13, targetSdk 35, one APK with runtime API branching.
-- Current build is **not compliant yet**: minSdk 17, compileSdk 29, targetSdk 29; Gradle wrapper 6.3, Android Gradle Plugin 3.6.3, Support Libraries 28.0.0.
-- Do not change SDK numbers in isolation. Upgrade Gradle, AGP, compile SDK, dependencies, manifest permissions, and API-specific code as a coordinated migration with CI at each step.
+- Current build after PR #16: **minSdk 17, compileSdk 35, targetSdk 29**; Gradle wrapper 8.7, Android Gradle Plugin 8.6.1, Java 17, legacy Support Libraries 28.0.0. The API 35 toolchain build, unit tests, Android Lint and APK/report upload passed in CI run [#49358258344](https://github.com/MagixNvrsk/openlauncher/actions/runs/49358258344). ButterKnife and its JDK-incompatible annotation processor were removed from the touched activities; view binding there now uses `findViewById`. This is a build-toolchain milestone only: it does not establish target API 35 behavior or real-device compatibility.
+- Do not change SDK numbers in isolation. The first toolchain-only step is complete: Gradle 8.7 / AGP 8.6.1 / compileSdk 35. Keep targetSdk 29 until a separate audit updates platform behavior, permissions, package visibility and dependencies with CI at each step. Evaluate API 36 using an AGP/Gradle pair officially compatible with it; do not assume the toolchain-only build proves target API compatibility.
 - API 21+: UsageStatsManager and user-granted Usage Access. API 17–20: legacy task polling is best-effort. API 13–16 are not currently supported by the build.
 - API 24+: CallScreeningService is available, but usable screening depends on Android role/default-app and device support. API 29+: RoleManager exposes supported roles. No system-wide call/SMS filtering is implemented.
 - API 30+: package visibility requires narrow `<queries>` declarations.
@@ -34,13 +34,13 @@
 - Usage tracking stores local daily totals. API 21+ reads UsageStatsManager and requires parent-granted Usage Access; API 17–20 uses legacy running-task polling. Active-app quota monitoring and quota interruption are best-effort. Android 10+ uses a notification tap to return to KidsHome because background activity launches are restricted.
 - Dock actions open the system dialer, SMS composer, camera, image picker, and KidsHome home page. The parent can maintain a local approved-contact list; child dock call/SMS actions require choosing one of those contacts before opening the system app. No direct call/SMS permission is requested.
 - Six offline gradient wallpaper themes are available. Parent can also select a gallery photo; it is copied to app-private storage, input is capped at 20 MiB, empty/invalid images are rejected, and the decoded display image is downsampled to a maximum 2048-pixel edge. Selecting a built-in theme disables the custom photo.
-- CI passed through run #104: debug APK, unit tests, Android lint and artifact upload. Run #104 artifact: `kidshome-baseline-104` (5,985,840 bytes; expires 2026-12-27).
+- Product-feature CI passed through run #104: debug APK, unit tests, Android lint and artifact upload. Run #104 artifact: `kidshome-baseline-104` (5,985,840 bytes; expires 2026-12-27). The upgraded API 35 toolchain also passed debug APK, unit tests, Android Lint and artifact upload in run [#49358258344](https://github.com/MagixNvrsk/openlauncher/actions/runs/49358258344).
 - CI does not replace device testing. Real-device behavior, OEM differences, usage accounting accuracy, wallpaper picker behavior, and HOME/role flows remain unverified.
 
 ## Known gaps / next stages
 1. Configurable five dock slots and child-safe tile rearrangement/persistent layout.
 2. OS-level call/SMS screening only where roles, permissions, and device defaults support it; clearly degrade elsewhere.
-3. API 13–35 compatibility migration, dependency/permission audit, and device/API test matrix.
+3. Target API 36 migration, dependency/permission audit, and device/API test matrix; assess minSdk 13 separately because current minSdk is 17 and several implemented APIs need guarded fallbacks.
 4. Security review, migration tests, release APK, and real-device verification.
 
 ## Required workflow for every change
