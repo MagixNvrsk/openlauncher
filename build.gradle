@@ -54,8 +54,8 @@ allprojects {
     tasks.matching {it instanceof Test}.all { // Enable unit test output, html+xml output
         testLogging.events "passed", "skipped", "failed", "standardOut", "standardError"
         testLogging.showStandardStreams = true
-        reports.junitXml.enabled = true
-        reports.html.enabled = true
+        reports.junitXml.required.set(true)
+        reports.html.required.set(true)
     }
 }
 
