@@ -1,12 +1,17 @@
 apply plugin: 'com.android.application'
 
 android {
+    namespace 'com.benny.openlauncher'
+
+    buildFeatures {
+        buildConfig true
+    }
     compileSdkVersion version_compileSdk
     buildToolsVersion version_buildTools
 
     defaultConfig {
         minSdkVersion version_minSdk
-        targetSdkVersion version_compileSdk
+        targetSdkVersion 29 // Kept at 29 in this toolchain-only migration stage.
 
         flavorDimensions "versionCode"
         multiDexEnabled false
@@ -76,7 +81,7 @@ android {
         exclude 'META-INF/LICENSE-W3C-TEST'
     }
 
-    lintOptions {
+    lint {
         disable 'MissingTranslation', 'InvalidPackage', 'ObsoleteLintCustomCheck', 'DefaultLocale', 'UnusedAttribute', 'VectorRaster', 'InflateParams', 'IconLocation', 'UnusedResources', 'TypographyEllipsis'
         abortOnError false
     }
@@ -111,15 +116,6 @@ dependencies {
 
     implementation('com.github.turing-tech:MaterialScrollBar:13.3.0') {
         exclude group: 'com.android.support'
-    }
-
-    // Tools
-    implementation "com.jakewharton:butterknife:${version_library_butterknife}"
-
-    // Processors
-    def anpros = ["com.jakewharton:butterknife-compiler:${version_library_butterknife}"]
-    for (anpro in anpros) {
-        annotationProcessor anpro
     }
 }
 
