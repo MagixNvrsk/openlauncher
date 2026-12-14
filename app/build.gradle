@@ -20,8 +20,8 @@ android {
         buildConfigField "boolean", "IS_TEST_BUILD", "false"
         buildConfigField "boolean", "IS_GPLAY_BUILD", "false"
         buildConfigField "String[]", "DETECTED_ANDROID_LOCALES", "${findUsedAndroidLocales()}"
-        buildConfigField "String", "BUILD_DATE", "\"${getBuildDate()}\""
-        buildConfigField "String", "GITHASH", "\"${getGitHash()}\""
+        buildConfigField "String", "BUILD_DATE", "\"\${getBuildDate()}\""
+        buildConfigField "String", "GITHASH", "\"\${getGitHash()}\""
         resValue "string", "manifest_package_id", "com.benny.openlauncher"
 
         resValue 'string', 'app_name', "OpenLauncher"
@@ -116,15 +116,6 @@ dependencies {
 
     implementation('com.github.turing-tech:MaterialScrollBar:13.3.0') {
         exclude group: 'com.android.support'
-    }
-
-    // Tools
-    implementation "com.jakewharton:butterknife:${version_library_butterknife}"
-
-    // Processors
-    def anpros = ["com.jakewharton:butterknife-compiler:${version_library_butterknife}"]
-    for (anpro in anpros) {
-        annotationProcessor anpro
     }
 }
 
