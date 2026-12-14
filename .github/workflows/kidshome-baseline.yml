@@ -13,6 +13,7 @@ on:
       - kids-home/preparation
       - kids-home/schedules
       - kids-home/statistics
+      - kids-home/toolchain-agp86-api35
   workflow_dispatch:
 
 concurrency:
@@ -44,13 +45,7 @@ jobs:
           echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
           echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses
-          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-29" "build-tools;29.0.3"
-
-      - name: Set up Java 8 for Gradle
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '8'
+          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Verify Gradle wrapper
         run: |
@@ -58,7 +53,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --version
 
-      - name: Build debug APK
+      - name: Build debug APK (AGP 8.6.1 / API 35 compile)
         run: ./gradlew --no-daemon --stacktrace clean assembleFlavorAtestDebug
 
       - name: Run unit tests
@@ -66,7 +61,6 @@ jobs:
 
       - name: Run Android lint
         run: ./gradlew --no-daemon --stacktrace lintFlavorDefaultDebug
-        continue-on-error: true
 
       - name: Upload APK and reports
         if: always()
