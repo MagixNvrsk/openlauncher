@@ -1,6 +1,7 @@
 package com.benny.openlauncher.activity;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -15,6 +16,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -198,6 +200,41 @@ public final class KidsParentActivity extends Activity {
                 }).show();
     }
 
+    private boolean areNotificationsEnabled() {
+        if (Build.VERSION.SDK_INT < 24) return true;
+        NotificationManager manager =
+                (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        return manager != null && manager.areNotificationsEnabled();
+    }
+
+    /**
+     * Notification controls are opened only from the PIN-protected parent screen.
+     * On Android 13+ the declared POST_NOTIFICATIONS permission is reflected here.
+     * With targetSdk 29 Android may control the first permission prompt timing.
+     */
+    private void openNotificationSettings() {
+        Intent intent;
+        if (Build.VERSION.SDK_INT >= 26) {
+            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        } else {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.fromParts("package", getPackageName(), null));
+        }
+        try {
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            fallback.setData(Uri.fromParts("package", getPackageName(), null));
+            try {
+                startActivity(fallback);
+            } catch (RuntimeException ignored) {
+                Toast.makeText(this, "Не удалось открыть настройки уведомлений.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
     private void savePin(String pin) {
         byte[] salt = new byte[16];
         new SecureRandom().nextBytes(salt);
@@ -377,6 +414,21 @@ public final class KidsParentActivity extends Activity {
                             "Учёт времени запускается на главном экране KidsHome.",
                             Toast.LENGTH_LONG).show();
                 }
+            }
+        });
+
+        Button notificationSettings = new Button(this);
+        notificationSettings.setText(Build.VERSION.SDK_INT >= 24
+                ? (areNotificationsEnabled()
+                    ? "Уведомления: разрешены — настройки"
+                    : "Уведомления: отключены — включить")
+                : "Настройки приложения");
+        notificationSettings.setTextSize(15);
+        root.addView(notificationSettings, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        notificationSettings.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                openNotificationSettings();
             }
         });
 
