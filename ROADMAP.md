@@ -20,24 +20,26 @@ Legend:
 
 ## P0 — blockers before real child use
 
-- [ ] **OS-enforced call/SMS handling or explicit scope reduction** (Open)
-  - Current dock opens the system dialer/SMS composer with a number from the local contact allowlist; a child can change the number, use another dialer/messaging app, notification actions or settings.
-  - Options: implement internal call/SMS screens plus `CALL_PHONE`/`SEND_SMS` with allowlist/blocklist and `CallScreeningService` where role/default-app support exists (API 24+), or remove call/SMS from the approved product spec and UI.
-  - Acceptance: updated `KIDSHOME_SPEC.md`; behavior documented per API level; device tests on API 24/29/34/35.
+- [x] **Call/SMS internal screens and documented best-effort filtering** (Implemented locally; CI/device verification pending)
+  - The old dock opened the system dialer/SMS composer with a number from the local contact allowlist, so a child could change the number or use another dialer/messaging app.
+  - Now `KidsCallsActivity`, `KidsSmsActivity` and `KidsConversationActivity` replace that path (non-exported, excluded from Recents). Parent settings control calls/SMS toggles, allowlist/blocklist mode, allow/block lists, dial pad (off by default) and optional device-contact import via `READ_CONTACTS` after explanation.
+  - Calls use `ACTION_CALL` + `CALL_PHONE` only after policy checks; SMS use `SmsManager` + `SEND_SMS` only for permitted numbers; inbound SMS are stored/displayed only when enabled with `RECEIVE_SMS` + `READ_SMS` for permitted senders; denied numbers get clear child-friendly dialogs; no-SIM/missing-permission/unavailable-telephony cases show messages.
+  - `KidsCallScreeningService` declared for API 24+; effective incoming-call rejection on API 29+ after parent grants `ROLE_CALL_SCREENING`. API 24–28: Android only binds the default dialer; API < 24: unavailable. Pre-29 incoming calls are not blocked or logged; KidsHome is not the default SMS app, so other SMS apps/notifications remain possible; the system in-call UI is OS-owned. These scope limits are recorded in `KIDSHOME_SPEC.md` §6.
+  - Acceptance: device verification on API 24/29/34/35 remains open (permissions, no SIM, allowlist/blocklist, incoming SMS, CallScreeningService role, system UI behavior). Unit tests for `KidsCommunicationPolicy` pass locally.
 
 - [ ] **Real-device verification** (Open)
   - No feature is device-verified yet. Verify at minimum on API 29, 33/34 and 35 devices (plus an OEM build): Usage Access grant, foreground service start/restart, `specialUse` notification, launch-gate blocks, approved extra minutes, weekly schedules, overnight tails, active-app monitor and return-home notification tap, wallpaper picker/downsampling, PIN change/lockout, HOME role flow.
   - Acceptance: filled device matrix in this file or a linked checklist, with device model/API/OEM and observed results.
 
-- [ ] **Threat model / OS-level limits** (Partly documented in `AGENT.md`)
-  - A launcher cannot block the notification shade, system Settings, other launchers/apps or notification actions. Decide: document as best-effort with Screen Pinning guidance, or move toward Device Owner/DPC for real lock-down.
-  - Add explicit first-run setup requirement to enable notifications (and Usage Access) because quota alerts on Android 10+ rely on notifications; without them the child sees no interruption.
-  - Acceptance: documented decision in `KIDSHOME_SPEC.md`/`AGENT.md`; setup checklist reflects it.
+- [x] **Threat model / OS-level limits** (Decision documented; setup checklist updated; UI device verification pending)
+  - KidsHome stays a best-effort launcher without Device Owner/DPC; it cannot reliably block the notification shade, Android Settings, other apps/dialers/SMS apps, the system in-call UI or emergency calls. Decision recorded in `KIDSHOME_SPEC.md` §6/§7 and `AGENT.md`.
+  - Parent settings include Screen Pinning guidance and shortcuts to security/notification settings. First-run checklist marks Usage Access (API 21+) and notifications as required for time limits and shows a warning with explicit “finish anyway” confirmation when either is missing.
+  - Acceptance: decision documented; setup checklist reflects it; device-verify warning dialogs and settings intents on API 29/34/35.
 
-- [ ] **Active-app monitor component mismatch fallback** (Open)
-  - `KidsUsageTrackingService` builds `package/class` from the foreground component and looks up the group only by that exact component. On API 29+ the foreground activity class may not equal the launcher component, so group/app limits may not resolve.
-  - Fix: fall back to package-level lookup (and/or map package to approved components) with unit tests for policy resolution.
-  - Acceptance: tests for package-only match, ambiguous multi-activity apps, unmapped packages.
+- [x] **Active-app monitor component mismatch fallback** (Implemented in PR #24; CI run 50466876072 passed; merge/device verification pending)
+  - `KidsUsageTrackingService` builds `package/class` from the foreground component and looked up the group only by that exact component. On API 29+ the foreground activity class may not equal the launcher component, so group/app limits could fail to resolve.
+  - Fixed with `KidsQuotaScopeResolver` package-level fallback to all approved components of the package (any blocking limit wins; total-device limit applies to unapproved packages) and 7 unit tests covering package-only match, ambiguous multi-activity apps and unmapped packages.
+  - Acceptance: unit tests pass; device verification remains open.
 
 ## P1 — before public beta
 
@@ -71,7 +73,7 @@ Legend:
 
 - [ ] **Testing gaps** (Open)
   - Add SQLite migration tests (fresh install + upgrade from upstream versions, additive-only guarantees), PIN hashing/lockout tests, wallpaper validation tests, usage aggregation tests, monitor policy resolution tests.
-  - Consider instrumented/emulator tests for manifest components and HOME flow; enable meaningful lint checks or remove `abortOnError false`; make CI trigger on all `kids-home/*` branches (current workflow lists only a fixed subset) and confirm Actions is enabled for the fork.
+  - Consider instrumented/emulator tests for manifest components and HOME flow; enable meaningful lint checks or remove `abortOnError false`; CI triggers are now expanded to all `kids-home/**` branches in the internal-calls-sms branch (Actions enabled for the fork; earlier workflow_dispatch CI runs 50466869878/50466876072 passed).
   - Acceptance: tests run in CI; new CI runs appear for each kids-home PR.
 
 ## P2 — release and maintenance
@@ -99,18 +101,28 @@ Legend:
 - [x] Removed unused legacy `KidsTimePolicy` and its tests.
 - [ ] Merge after CI and review; device verification still pending.
 
+## Calls/SMS and threat model (branch `kids-home/internal-calls-sms`, PR pending)
+
+- Implemented internal child call/SMS/conversation screens, parent settings for on/off, allowlist/blocklist mode, allow/block lists, dial pad, device-contact import and CallScreeningService role flow, with permission explanation dialogs and denial fallbacks.
+- Declared `READ_CONTACTS`, `CALL_PHONE`, `SEND_SMS`, `RECEIVE_SMS`, `READ_SMS` plus optional telephony hardware feature; `INTERNET` remains absent and merged manifest check is part of verification.
+- Added additive SQLite schema v4 (`kid_comm_settings`, `kid_sms_messages`), pure policy class + 8 unit tests, inbound SMS receiver, API 24+ CallScreeningService (directional check + fail-open), all with `excludeFromRecents` internal screens.
+- Updated `KIDSHOME_SPEC.md`, `AGENT.md`, `README.md`, `ARCHITECTURE.md`; expanded CI triggers to `kids-home/**`.
+- Remaining: CI result on this PR, merge, and real-device verification on API 24/29/34/35; limitations (pre-29 incoming-call blocking, non-default SMS app notifications, system call UI) documented in `KIDSHOME_SPEC.md` §6.
+
 ## Audit risk traceability
 
 | # | Audit finding | Solution in this roadmap | Status |
 |---|---|---|---|
 | 1 | Monolithic `KidsHomeActivity`/`KidsParentActivity`, hard to test/evolve; hard-coded strings | Split into thin activities + Java controllers/view builders (P1), move strings to resources (P1) | Open |
-| 2 | Monitor ignored approved extra minutes; foreground component may not match launcher component | Extra minutes synchronized in `KidsUsageTrackingService`; package-level fallback for group/app lookup with tests (P0) | Extra minutes fixed in PR #23; fallback open |
+| 2 | Monitor ignored approved extra minutes; foreground component may not match launcher component | Extra minutes synchronized in `KidsUsageTrackingService`; package-level fallback for group/app lookup with tests (P0) | Extra minutes fixed in PR #23; fallback implemented in PR #24 (CI passed, merge/device verification pending) |
 | 3 | Schedule-only app override disabled group daily limit | Policy evaluates schedule window and daily quota independently; regression tests added | Fixed in PR #23 |
 | 4 | `allowBackup` enabled; legacy permissions/exported components; large legacy codebase | Backup/device-transfer disabled; permission + exported + legacy component audit/cleanup (P1) | Backup fixed in PR #23; cleanup open |
 | 5 | Dead `KidsTimePolicy` used only by tests | Removed with its test class | Fixed in PR #23 |
 | 6 | Weak test coverage, lint `abortOnError false`, CI triggers limited | Migration/PIN/wallpaper/service tests, instrumented checks, stricter lint, fix CI triggers (P1) | Open |
 | 7 | No release process, `jcenter()`, old Support Libraries | Release workflow/signing/tags/GitHub Release + dependency refresh (P2) | Open |
 | 8 | Repo hygiene: many branches, issues off, single author | Branch cleanup, tracker decision, maintainer/backup process (P2) | Open |
+| 9 | Dock call/SMS actions opened system dialer/composer; allowlist only filtered entry point | Internal child call/SMS/conversation screens, PIN-protected calls/SMS settings, allowlist/blocklist, permission explanations, `ACTION_CALL`/`SmsManager` checks, incoming SMS filtering, API 29+ `CallScreeningService` role (P0) | Implemented locally; CI/device verification pending; limitations documented in KIDSHOME_SPEC §6 |
+| 10 | No explicit threat-model decision; setup checklist did not require notifications/Usage Access | Best-effort launcher decision with Screen Pinning guidance; first-run Usage Access/notifications warning and explicit finish-anyway confirmation | Decision + checklist implemented locally; CI/device verification pending |
 
 ## Device/API verification matrix (to fill)
 
@@ -122,4 +134,5 @@ Legend:
 | Active-app monitor + return-home notification | | | | |
 | PIN creation/change/lockout | | | | |
 | Dock call/SMS/contacts/camera/photos | | | | |
+| Internal calls/SMS permissions, no-SIM, CallScreeningService role, pre-29 limits, Screen Pinning guidance | | | | |
 | Wallpapers/themes/gallery import | | | | |

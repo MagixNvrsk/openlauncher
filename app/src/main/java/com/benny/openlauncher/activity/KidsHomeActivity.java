@@ -430,22 +430,34 @@ public final class KidsHomeActivity extends Activity {
         return dock;
     }
 
-    /**
-     * Opens the device's system app without granting KidsHome permission to place
-     * calls, send SMS, or read the photo library. Contact allow-list enforcement
-     * will be added in the parent-controlled communication stage.
-     */
+    /** Opens internal child calls/SMS screens or an OS app for camera/photos. */
     private void launchDockAction(String action) {
         if ("home".equals(action)) {
             if (desktopPages != null) desktopPages.smoothScrollTo(0, 0);
             return;
         }
 
-        Intent intent;
         if ("calls".equals(action) || "sms".equals(action)) {
-            showAllowedContactPicker(action);
+            boolean calls = "calls".equals(action);
+            if (!database.isKidCommEnabled(calls
+                    ? DatabaseHelper.COMM_CALLS_ENABLED
+                    : DatabaseHelper.COMM_SMS_ENABLED, false)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Пока недоступно")
+                        .setMessage(calls
+                                ? "Родители ещё не включили звонки. Попросите их открыть настройки KidsHome."
+                                : "Родители ещё не включили SMS. Попросите их открыть настройки KidsHome.")
+                        .setPositiveButton("Понятно", null)
+                        .show();
+                return;
+            }
+            startActivity(new Intent(this,
+                    calls ? KidsCallsActivity.class : KidsSmsActivity.class));
             return;
-        } else if ("camera".equals(action)) {
+        }
+
+        Intent intent;
+        if ("camera".equals(action)) {
             intent = new Intent("android.media.action.IMAGE_CAPTURE");
         } else if ("photos".equals(action)) {
             intent = new Intent(Intent.ACTION_GET_CONTENT);
@@ -466,46 +478,6 @@ public final class KidsHomeActivity extends Activity {
                     .setPositiveButton("Понятно", null)
                     .show();
         }
-    }
-
-    /** Child communication entry point: only parent-approved local contacts are offered. */
-    private void showAllowedContactPicker(final String action) {
-        List<DatabaseHelper.KidContact> contacts = database.getKidAllowedContacts();
-        if (contacts.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Контакты не настроены")
-                    .setMessage("Попросите родителей добавить разрешённые контакты в настройках KidsHome.")
-                    .setPositiveButton("Понятно", null)
-                    .show();
-            return;
-        }
-        final String[] labels = new String[contacts.size()];
-        for (int i = 0; i < contacts.size(); i++) {
-            DatabaseHelper.KidContact contact = contacts.get(i);
-            labels[i] = contact.displayName + "  " + contact.phoneNumber;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Выберите контакт")
-                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
-                        if (which < 0 || which >= contacts.size()) return;
-                        String number = contacts.get(which).phoneNumber;
-                        Intent intent = "calls".equals(action)
-                                ? new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
-                                : new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null));
-                        try {
-                            startActivity(intent);
-                        } catch (ActivityNotFoundException | SecurityException error) {
-                            new AlertDialog.Builder(KidsHomeActivity.this)
-                                    .setTitle("Функция недоступна")
-                                    .setMessage("На устройстве не найдено приложение для этой операции.")
-                                    .setPositiveButton("Понятно", null)
-                                    .show();
-                        }
-                    }
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
     }
 
     private void requestHomeRole() {

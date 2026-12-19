@@ -92,7 +92,7 @@ KidsHome app-group screen is introduced.
 
 - `util/AppManager.java` — PackageManager/LauncherApps discovery, app cache and update listeners.
 - `util/DatabaseHelper.java` — SQLiteOpenHelper for `home.db`.
-  - Current database version: 2.
+  - Current database version: 4. Version 2 added KidsHome tables additively, version 3 added extra-time request/grant tables, and version 4 adds `kid_comm_settings` and `kid_sms_messages` additively while reusing existing `kid_contact_rules` and `kid_phone_log`; existing layout data is preserved.
   - Current table: `home`.
   - Columns: `time` (primary key), `type`, `label`, `x`, `y`, `data`, `page`,
     `desktop`, `state`.
@@ -182,6 +182,17 @@ not a substitute for the full specification.
 9. Keep `INTERNET` absent; check merged manifest and all product flavors during verification.
 10. Keep Java. Prefer platform APIs and avoid third-party dependencies except those proven
     necessary for API 13 compatibility. No network dependencies, ads, analytics or telemetry.
+
+## Calls/SMS and threat model (2026-12-19)
+
+- `util/KidsCommunicationPolicy.java` — pure Java number normalization (digits, last 10-digit comparison), allowlist/blocklist mode normalization and `isAllowed`; covered by `KidsCommunicationPolicyTest` (8 tests).
+- `util/KidsCommsUtils.java` — permission/telephony/SIM helpers, optional device-contact loading and contact-photo decoding (only with granted `READ_CONTACTS`; contact data stays local).
+- `activity/KidsCallsActivity.java`, `KidsSmsActivity.java`, `KidsConversationActivity.java`, `KidsCommsUi.java` — non-exported internal child screens excluded from Recents. Calls check policy before `ACTION_CALL` + `CALL_PHONE`; SMS check policy before `SmsManager` + `SEND_SMS`; conversations read local message rows by conversation key. Dial pad is off by default; blocked/unknown numbers show child-friendly dialogs; no-SIM/unavailable-telephony/missing-permission cases show messages.
+- `receivers/KidsSmsReceiver.java` — exported with `BROADCAST_SMS` permission; handles `SMS_RECEIVED` using `SmsManager`/PDU parsing with API guards, requires `RECEIVE_SMS` + `READ_SMS` and parent-enabled SMS/inbound settings, and stores only permitted senders' messages in `kid_sms_messages` (policy events in `kid_phone_log`).
+- `service/KidsCallScreeningService.java` — API 24+ `CallScreeningService` gated by `values/bools.xml` (`false`) / `values-v24/bools.xml` (`true`); fails open on errors, forwards non-incoming calls on API 29+, and disallows/rejects/skips notifications for disallowed incoming callers. Effective only on API 29+ after `ROLE_CALL_SCREENING`; API 24–28 binds only the default dialer; pre-29 incoming calls are not blocked/logged.
+- Parent-side wiring in `KidsParentActivity`: PIN-gated calls/SMS settings, allow/block list editors, device-contact import, permission explanation dialogs before each runtime request, `ROLE_CALL_SCREENING` flow, Screen Pinning guidance, first-run Usage Access/notifications warning and explicit “finish anyway”.
+- `AndroidManifest.xml` declares `READ_CONTACTS`, `CALL_PHONE`, `SEND_SMS`, `RECEIVE_SMS`, `READ_SMS` with optional telephony hardware feature (`required="false"`), plus the new activities/receiver/service; `INTERNET` remains absent. All flavor merged manifests must be checked during verification.
+- Threat-model decision and API-level limitations are authoritative in `KIDSHOME_SPEC.md` §6/§7: best-effort launcher without Device Owner/DPC; no claim of OS-wide SMS blocking, pre-29 incoming-call blocking, or blocking of other dialers/apps/notifications.
 
 ## Key resource locations
 

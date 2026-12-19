@@ -79,16 +79,25 @@ SMS:
 - Send via `SmsManager.sendTextMessage` and `SEND_SMS`.
 - Read inbound messages only when enabled and granted `RECEIVE_SMS` + `READ_SMS`; display only messages from permitted numbers. Other conversations must not be exposed in the child UI.
 - Outgoing calls/SMS to disallowed numbers are blocked with a child-friendly explanation.
-- API 24+: optionally request `ROLE_CALL_SCREENING` and use `CallScreeningService` to silence/reject blacklisted incoming calls.
-- API 13–23: full incoming-call blocking is unavailable; show an app notification and hide blacklisted callers from the child's in-app log. Document the limitation honestly.
+- API 24+: declare `CallScreeningService`; API 29+: request `ROLE_CALL_SCREENING` and use the service to silence/reject disallowed incoming calls where Android binds it. On API 24–28 Android binds call screening only for the default dialer, so a third-party launcher cannot filter incoming calls there.
+- API < 24 and API 24–28 without a system binding: incoming-call blocking is unavailable. In this stage KidsHome has no incoming-call log UI and does not log or notify for blocked incoming calls (see the documented scope reduction below).
 - Call/SMS screens are excluded from Recents and require PIN to re-enter from inside the app; do not provide a Back route into the system dialer.
 - Handle no-SIM, missing permissions, send failures and unavailable telephony with clear messages.
 
 Permissions are requested only when the parent enables/uses the relevant feature, with an explanation screen first. Google Play policy restricts SMS/call permissions for apps outside eligible default roles; document sideload vs Play distribution implications.
 
+### Implemented scope and threat-model decision (2026-12-19)
+
+- **Threat model decision:** KidsHome remains a best-effort launcher with no Device Owner/DPC deployment. It cannot reliably hide Android Settings, the notification shade, other apps/dialers/SMS apps, notification actions, the system in-call UI, or emergency calls. Parent settings include Screen Pinning guidance plus shortcuts to Android security and notification settings. The first-run setup requires Usage Access (API 21+) and notifications for time limits; trying to finish setup while either is missing shows a warning and requires an explicit “finish anyway” confirmation. All data stays local; `INTERNET` remains absent.
+- **Internal screens:** `KidsCallsActivity`, `KidsSmsActivity` and `KidsConversationActivity` are non-exported, excluded from Recents, and opened from the child dock only after the parent enables the feature. Parent configuration remains behind the parent PIN. No child screen opens the system dialer or system SMS composer.
+- **Calls:** outgoing calls use `ACTION_CALL` only after the current allowlist/blocklist policy allows the number; disallowed numbers get the child-friendly “Этот номер не разрешён” dialog and never leave KidsHome. Dial pad is disabled by default. `READ_CONTACTS` is requested only when the parent chooses device contacts; when granted, allowed contacts show local photos and large names (when available), otherwise manual contacts still work with initials. The system in-call UI opened by `ACTION_CALL` is OS-owned and may expose dialer/call log after the call; other dialer apps remain usable unless the OS environment is locked down separately.
+- **SMS:** outgoing SMS use `SmsManager` only for permitted numbers. Inbound SMS are stored locally and shown in internal conversations only when the parent enabled SMS and inbound SMS and granted `RECEIVE_SMS` + `READ_SMS`; disallowed senders are not stored in the message body (policy event only in `kid_phone_log`). KidsHome is not the default SMS app, so other SMS apps and their notifications can still show messages; system-wide SMS blocking is not claimed. In blocklist mode with `READ_CONTACTS` denied, only manually allowed contacts and (if enabled) dial-pad entry are listed. Messages from unknown non-blocked senders stay hidden until that number is added to contacts/allowlist or opened via dial pad.
+- **Incoming calls:** `KidsCallScreeningService` is declared for API 24+ and fails open on errors. On API 29+ after the parent grants `ROLE_CALL_SCREENING`, incoming calls from disallowed numbers are disallowed/rejected and skipped in notifications; outgoing call details reported on API 29+ are forwarded without blocking. On API 24–28 only the default dialer can use call screening, and below API 24 the API does not exist, so incoming calls are not blocked or logged there. Emergency calls are not blocked.
+- **Permission timing and distribution:** `READ_CONTACTS`, `CALL_PHONE`, `SEND_SMS`, `RECEIVE_SMS` and `READ_SMS` are declared with `<uses-feature android:name="android.hardware.telephony" android:required="false" />`; none are requested at startup. Each is requested only after a parent-facing explanation when the parent enables the linked feature or chooses device contacts; denial leaves the feature off and offers the manual fallback where applicable. Sideload/F-Droid distribution is the current target; Google Play call/SMS policy review is still required before Play distribution.
+
 ## 7. Parent mode and PIN
 
-First-run wizard: select theme/wallpaper, set a four-digit PIN, choose groups/apps and permitted contacts.
+First-run wizard: select theme/wallpaper, set a four-digit PIN, choose groups/apps and permitted contacts, enable Usage Access (API 21+) and notifications. Usage Access and notifications are required for time-limit enforcement/return-home; attempting to finish setup while either is missing shows a warning and requires explicit confirmation to finish anyway. Screen Pinning guidance and security/notification settings shortcuts are available from parent settings.
 
 Parent settings are accessible only after PIN entry, via a discreet corner control or long-press on empty space followed by PIN. After five incorrect attempts, lock entry for 30 seconds.
 
@@ -134,7 +143,7 @@ Two themes: Boys and Girls, with different palettes, icons, sounds and wallpaper
 - After selecting KidsHome as launcher, Home button and device boot open KidsHome.
 - Child sees only approved apps, organized by purpose; group, app and overall limits are enforced accurately with a friendly blocking screen.
 - Calls and SMS are possible only to permitted numbers in allowlist mode, or to all except blocked numbers in blocklist mode.
-- Blacklisted incoming calls are blocked on API 24+ when the screening role is granted; on older APIs they are hidden from the child's app log and the limitation is documented.
+- Blacklisted incoming calls are blocked on API 29+ when `ROLE_CALL_SCREENING` is granted; on API 24–28 only the default dialer can screen, and on API < 24 they cannot be blocked. Those limitations, the absence of pre-29 fallback notifications, and the non-default-SMS-app limitation are documented in §6.
 - Parent can configure five dock slots; desktops, wallpapers, groups and app visibility are PIN-protected.
 - The app makes no internet requests and has no INTERNET permission.
 - On API 13, unsupported features are hidden/degraded safely without crashes.
