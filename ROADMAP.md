@@ -14,7 +14,7 @@ Legend:
 - Java-only fork, package `com.benny.openlauncher`; no `INTERNET`, no third-party analytics SDKs.
 - Toolchain: Gradle 8.13, AGP 8.11.2, Java 17, `compileSdk 36`, `targetSdk 29`, `minSdk 17`; Support Libraries 28.0.0; `jcenter()` still present.
 - Build flavors/tasks: `assembleFlavorAtestDebug`, `testFlavorDefaultDebugUnitTest`, `lintFlavorDefaultDebug`; lint runs with `abortOnError false`.
-- Unit tests: 2 classes / 19 tests (`AppManagerTest`, `KidsTimeLimitPolicyTest`). No migration, PIN, wallpaper, service or instrumented tests.
+- Unit tests: 4 classes / 34 tests (`AppManagerTest`, `KidsTimeLimitPolicyTest`, `KidsQuotaScopeResolverTest`, `KidsCommunicationPolicyTest`). No migration, PIN, wallpaper or instrumented tests.
 - No release build, signing config, git tag or GitHub release; CI APK artifacts expire in 14 days.
 - Open docs PR #22 and audit-fix PRs #23/#24; Actions are enabled on the fork: manual `workflow_dispatch` runs 50466869878 (PR #23) and 50466876072 (PR #24) passed. PR #25 (internal calls/SMS + threat model) passed CI run 50468316694; its branch also expands workflow triggers to all `kids-home/**` branches.
 
@@ -53,6 +53,11 @@ Legend:
   - Specification targets minSdk 13, build is minSdk 17; API 13–16 paths do not exist. Either implement guarded fallbacks and tests, or formally raise the spec minimum to 17.
   - Acceptance: decision recorded in `KIDSHOME_SPEC.md` and `AGENT.md`; build matches.
 
+- [ ] **Default SMS/MMS handler role — approved plan, not implemented** (Open; owner decisions recorded 2026-12-19)
+  - Plan in `KIDSHOME_SPEC.md` §12: optional parent-controlled default SMS/MMS handler on API 21+ (hidden on API 13–20): role request on API 21–28 (`ACTION_CHANGE_DEFAULT`) and 29+ (`ROLE_SMS`), required manifest components (`SMS_DELIVER`, `WAP_PUSH_DELIVER`, exported `ACTION_SENDTO` activity, `ACTION_RESPOND_VIA_MESSAGE` service), system provider writes for incoming/outgoing SMS, notifications, policy enforcement for external intents, full incoming MMS receive/download/store (outgoing MMS not required and shows unsupported), parent-only quarantine of blocked SMS/MMS, pass-through of all incoming SMS/MMS when SMS is disabled while role is held, and Screen Pinning environment restriction baseline (12.7).
+  - No code, manifest, or permission changes yet; KidsHome remains a non-default SMS observer per `KIDSHOME_SPEC.md` §6. Distribution chosen: sideload/F-Droid (Play out of scope). Baseline environment restriction is Screen Pinning (12.7); Device Owner/DPC is not approved for code and has a separate draft TZ in `KIDSHOME_DEVICE_OWNER_SPEC.md` for later review.
+  - Acceptance: implementation phases in §12.8 with CI green and device verification on API 21/24/29/34/35 plus Screen Pinning start/exit/unpin tests; no-`INTERNET` compatibility of MMS download must be confirmed before exposing the role request.
+
 - [ ] **Legacy code and attack-surface cleanup** (Open)
   - Remove unused upstream OpenLauncher code still present in the manifest/project: old `HomeActivity`, `SettingsActivity`, drawers, widgets, `NotificationListener`, `DeviceAdminReceiver`, `AddShortcutActivity`, `FilePickerActivity`, etc. Audit exported components (e.g. `OnBoardActivity` with MAIN/LAUNCHER currently leads into KidsHome).
   - Acceptance: manifest components are only those needed by KidsHome; lint warning set reduced; APK size measured before/after.
@@ -82,9 +87,9 @@ Legend:
   - Add signing config (secrets outside repo), `minifyEnabled`/ProGuard review, versioning/tagging, release workflow, GitHub Release with APK (instead of 14-day CI artifacts).
   - Acceptance: tagged release APK built by CI and installable.
 
-- [ ] **Store/distribution policy** (Open)
-  - Prepare policy justification for `FOREGROUND_SERVICE_SPECIAL_USE` and any call/SMS permissions; decide Play vs F-Droid/self-distribution.
-  - Acceptance: documented distribution decision and required policy texts.
+- [ ] **Store/distribution policy** (Decision recorded: sideload/F-Droid; listing/policy texts pending)
+  - Distribution chosen 2026-12-19 (`KIDSHOME_SPEC.md` §12.9): sideload/F-Droid; Google Play out of scope. Remaining: F-Droid metadata/listing descriptions and permission explanations (`FOREGROUND_SERVICE_SPECIAL_USE`, call/SMS permissions, privacy statement); revisit Play only if the owner changes the decision.
+  - Acceptance: documented distribution decision (done) and listing/policy texts.
 
 - [ ] **Dependency and repo hygiene** (Open)
   - Remove `jcenter()`, update legacy Support Libraries/AndroidX decision, clean stale `kids-home/*` branches, merge PR #22/#23, enable issues or link external tracker.
