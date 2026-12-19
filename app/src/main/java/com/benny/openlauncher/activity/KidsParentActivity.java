@@ -1,7 +1,9 @@
 package com.benny.openlauncher.activity;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.NotificationManager;
+import android.app.role.RoleManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -34,6 +36,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsCommsUtils;
+import com.benny.openlauncher.util.KidsCommunicationPolicy;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
 import android.os.Build;
 
@@ -56,6 +60,11 @@ public final class KidsParentActivity extends Activity {
     private static final String KEY_HASH = "pin_hash";
     private static final String KEY_FIRST_RUN_SETUP_COMPLETE = "first_run_setup_complete";
     private static final int WALLPAPER_PICK_REQUEST = 4301;
+    private static final int REQUEST_CALL_PERMISSION = 4302;
+    private static final int REQUEST_SMS_PERMISSION = 4303;
+    private static final int REQUEST_SMS_INBOUND_PERMISSION = 4304;
+    private static final int REQUEST_CONTACTS_PERMISSION = 4305;
+    private static final int REQUEST_SCREENING_ROLE = 4306;
     private static final String KEY_CUSTOM_WALLPAPER = "custom_wallpaper";
     private static final String WALLPAPER_FILE = "kid-home-wallpaper.jpg";
     private static final long MAX_WALLPAPER_BYTES = 20L * 1024L * 1024L;
@@ -71,6 +80,7 @@ public final class KidsParentActivity extends Activity {
     private long selectedGroupId = -1;
     private int failedAttempts;
     private long lockUntil;
+    private String pendingContactRule;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -315,13 +325,18 @@ public final class KidsParentActivity extends Activity {
             String usageStatus = Build.VERSION.SDK_INT >= 21
                     ? (KidsUsageTrackingService.hasUsageAccess(this) ? "разрешён" : "ещё не разрешён")
                     : "совместимый режим Android";
+            String notificationsStatus = areNotificationsEnabled() ? "включены" : "выключены";
             TextView setupSummary = new TextView(this);
             setupSummary.setText("1. PIN родителя создан.\n"
                     + "2. Групп приложений: " + groupNames.size() + ". Разрешённых приложений: "
                     + approvedCount + ". Выберите их ниже и нажмите «Сохранить разрешения».\n"
-                    + "3. Учёт времени: " + usageStatus + ".\n"
-                    + "4. Разрешённых контактов: " + contactsCount
-                    + " (необязательно; список настраивается ниже).\n"
+                    + "3. Для ограничений времени включите доступ к статистике использования "
+                    + "(сейчас: " + usageStatus + ") и уведомления (сейчас: " + notificationsStatus
+                    + "). На Android 10+ уведомление возвращает ребёнка на главный экран после лимита.\n"
+                    + "4. Контакты и связь: разрешённых контактов " + contactsCount
+                    + ", звонки " + (database.isKidCommEnabled(DatabaseHelper.COMM_CALLS_ENABLED, false) ? "включены" : "выключены")
+                    + ", SMS " + (database.isKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, false) ? "включены" : "выключены")
+                    + " (необязательно; настраивается в разделе «Звонки и SMS»).\n"
                     + "5. Выберите оформление и при необходимости задайте ограничения времени. "
                     + "Все параметры можно изменить позднее.");
             setupSummary.setTextSize(14);
@@ -353,14 +368,7 @@ public final class KidsParentActivity extends Activity {
             setupPanel.addView(finishSetup, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
             finishSetup.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, true).apply();
-                    Toast.makeText(KidsParentActivity.this,
-                            "Первичная настройка завершена. Параметры можно менять в любое время.",
-                            Toast.LENGTH_LONG).show();
-                    showParentSettings();
-                }
+                @Override public void onClick(View view) { tryFinishSetup(); }
             });
             root.addView(setupPanel, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -477,6 +485,24 @@ public final class KidsParentActivity extends Activity {
             @Override public void onClick(View view) { showContactManager(); }
         });
 
+        Button communications = new Button(this);
+        communications.setText("Звонки и SMS");
+        communications.setTextSize(15);
+        root.addView(communications, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        communications.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showCommunicationSettings(); }
+        });
+
+        Button security = new Button(this);
+        security.setText("Безопасность и закрепление экрана");
+        security.setTextSize(15);
+        root.addView(security, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        security.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showSecurityGuidance(); }
+        });
+
         Button changePin = new Button(this);
         changePin.setText("Изменить родительский PIN");
         changePin.setTextSize(15);
@@ -540,6 +566,68 @@ public final class KidsParentActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { }
         });
         groupSpinner.setSelection(0);
+    }
+
+    // ---- First-run setup requirements (Usage Access + notifications) ----
+
+    private void tryFinishSetup() {
+        if (Build.VERSION.SDK_INT >= 21
+                && !KidsUsageTrackingService.hasUsageAccess(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Нужен доступ к статистике")
+                    .setMessage("Без доступа к статистике использования ограничения времени "
+                            + "не смогут работать. Разрешите KidsHome доступ к статистике "
+                            + "использования приложений.")
+                    .setPositiveButton("Открыть настройки", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            KidsUsageTrackingService.openUsageAccessSettings(
+                                    KidsParentActivity.this);
+                        }
+                    })
+                    .setNeutralButton("Завершить всё равно", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            checkNotificationsBeforeFinish();
+                        }
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        checkNotificationsBeforeFinish();
+    }
+
+    private void checkNotificationsBeforeFinish() {
+        if (!areNotificationsEnabled()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Уведомления выключены")
+                    .setMessage("Для ограничений времени на Android 10+ KidsHome показывает "
+                            + "уведомление, нажатие на которое возвращает ребёнка на главный "
+                            + "экран после исчерпания лимита. Без уведомлений этот возврат "
+                            + "не сработает. Включите уведомления для KidsHome.")
+                    .setPositiveButton("Открыть настройки", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            openNotificationSettings();
+                        }
+                    })
+                    .setNeutralButton("Завершить всё равно", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            completeFirstRunSetup();
+                        }
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        completeFirstRunSetup();
+    }
+
+    private void completeFirstRunSetup() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, true).apply();
+        Toast.makeText(KidsParentActivity.this,
+                "Первичная настройка завершена. Параметры можно менять в любое время.",
+                Toast.LENGTH_LONG).show();
+        showParentSettings();
     }
 
     /** Opens the daily quota editor for the whole device, current group or one app. */
@@ -1104,6 +1192,18 @@ public final class KidsParentActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_SCREENING_ROLE) {
+            boolean held = false;
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+                held = roles != null && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
+            }
+            Toast.makeText(this, held
+                            ? "KidsHome назначен приложением фильтрации звонков."
+                            : "Роль фильтрации звонков не выдана. Входящие звонки не блокируются.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode != WALLPAPER_PICK_REQUEST || resultCode != RESULT_OK
                 || data == null || data.getData() == null) return;
         Uri source = data.getData();
@@ -1161,18 +1261,353 @@ public final class KidsParentActivity extends Activity {
         }
     }
 
-    /** Parent-only local allowlist editor. No address-book permission is requested. */
+    // ---- Parental call/SMS configuration ----
+
+    private void showCommunicationSettings() {
+        final boolean calls = database.isKidCommEnabled(DatabaseHelper.COMM_CALLS_ENABLED, false);
+        final boolean sms = database.isKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, false);
+        final boolean inbound = database.isKidCommEnabled(DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+        final boolean dialpad = database.isKidCommEnabled(DatabaseHelper.COMM_DIALPAD_ENABLED, false);
+        final int mode = database.getKidContactMode();
+        final String[] items = {
+                "Звонки: " + (calls ? "включены" : "выключены"),
+                "SMS: " + (sms ? "включены" : "выключены"),
+                "Входящие SMS: " + (inbound ? "включены" : "выключены"),
+                "Набор номера: " + (dialpad ? "разрешён" : "отключён"),
+                "Режим: " + (mode == KidsCommunicationPolicy.MODE_ALLOWLIST
+                        ? "только разрешённые" : "все, кроме запрещённых"),
+                "Разрешённые контакты",
+                "Запрещённые контакты",
+                "Входящие звонки (CallScreeningService)"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Звонки и SMS")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            if (calls) {
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_CALLS_ENABLED, false);
+                                showCommunicationSettings();
+                            } else {
+                                showPermissionExplanation("Разрешение на звонки",
+                                        "KidsHome будет звонить только на разрешённые вами номера "
+                                                + "через системный вызов ACTION_CALL. Для этого нужно "
+                                                + "разрешение «Телефон» (CALL_PHONE). Остальные звонки "
+                                                + "внутри KidsHome блокируются, но лаунчер не может "
+                                                + "запретить другие приложения-звонки.",
+                                        REQUEST_CALL_PERMISSION,
+                                        new String[]{Manifest.permission.CALL_PHONE});
+                            }
+                        } else if (which == 1) {
+                            if (sms) {
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_SMS_ENABLED, false);
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+                                showCommunicationSettings();
+                            } else {
+                                showPermissionExplanation("Разрешение на SMS",
+                                        "KidsHome будет отправлять SMS только разрешённым номерам "
+                                                + "через SmsManager. Для этого нужно разрешение "
+                                                + "«SMS» (SEND_SMS). Сообщения хранятся только на "
+                                                + "устройстве.",
+                                        REQUEST_SMS_PERMISSION,
+                                        new String[]{Manifest.permission.SEND_SMS});
+                            }
+                        } else if (which == 2) {
+                            if (inbound) {
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+                                showCommunicationSettings();
+                            } else if (!sms) {
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Сначала включите SMS.", Toast.LENGTH_SHORT).show();
+                            } else {
+                                showPermissionExplanation("Входящие SMS",
+                                        "Чтобы показывать входящие сообщения только от разрешённых "
+                                                + "контактов, KidsHome нужно разрешение на приём и "
+                                                + "чтение SMS (RECEIVE_SMS и READ_SMS). Сообщения "
+                                                + "от других номеров не сохраняются и не показываются "
+                                                + "ребёнку.",
+                                        REQUEST_SMS_INBOUND_PERMISSION,
+                                        new String[]{Manifest.permission.RECEIVE_SMS,
+                                                Manifest.permission.READ_SMS});
+                            }
+                        } else if (which == 3) {
+                            database.setKidCommEnabled(DatabaseHelper.COMM_DIALPAD_ENABLED,
+                                    !dialpad);
+                            showCommunicationSettings();
+                        } else if (which == 4) {
+                            database.setKidContactMode(
+                                    mode == KidsCommunicationPolicy.MODE_ALLOWLIST
+                                            ? KidsCommunicationPolicy.MODE_BLOCKLIST
+                                            : KidsCommunicationPolicy.MODE_ALLOWLIST);
+                            showCommunicationSettings();
+                        } else if (which == 5) {
+                            showContactRuleManager("allow");
+                        } else if (which == 6) {
+                            showContactRuleManager("block");
+                        } else if (which == 7) {
+                            showCallScreeningInfo();
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void showPermissionExplanation(final String title, final String explanation,
+                                           final int requestCode, final String[] permissions) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(explanation)
+                .setPositiveButton("Разрешить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (Build.VERSION.SDK_INT >= 23
+                                && !allPermissionsGranted(permissions)) {
+                            requestPermissions(permissions, requestCode);
+                        } else {
+                            applyPermissionResult(requestCode,
+                                    allPermissionsGranted(permissions));
+                        }
+                    }
+                })
+                .setNegativeButton("Отмена", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (requestCode == REQUEST_CONTACTS_PERMISSION) {
+                            String ruleType = pendingContactRule == null
+                                    ? "allow" : pendingContactRule;
+                            pendingContactRule = null;
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Без доступа к контактам можно добавлять номера вручную.",
+                                    Toast.LENGTH_LONG).show();
+                            showContactRuleManager(ruleType);
+                        } else {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Функция остаётся отключённой.", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private boolean allPermissionsGranted(String[] permissions) {
+        if (permissions == null) return false;
+        for (String permission : permissions) {
+            if (!KidsCommsUtils.hasPermission(this, permission)) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean granted = grantResults != null && grantResults.length > 0;
+        if (granted) {
+            for (int result : grantResults) {
+                if (result != PackageManager.PERMISSION_GRANTED) {
+                    granted = false;
+                    break;
+                }
+            }
+        }
+        applyPermissionResult(requestCode, granted);
+    }
+
+    private void applyPermissionResult(int requestCode, boolean granted) {
+        if (requestCode == REQUEST_CALL_PERMISSION) {
+            database.setKidCommEnabled(DatabaseHelper.COMM_CALLS_ENABLED, granted);
+            Toast.makeText(this, granted
+                            ? "Звонки включены. Добавьте разрешённые контакты."
+                            : "Без разрешения «Телефон» звонки остаются отключены.",
+                    Toast.LENGTH_LONG).show();
+            showCommunicationSettings();
+        } else if (requestCode == REQUEST_SMS_PERMISSION) {
+            database.setKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, granted);
+            if (!granted) {
+                database.setKidCommEnabled(
+                        DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+            }
+            Toast.makeText(this, granted
+                            ? "SMS включены. Добавьте разрешённые контакты."
+                            : "Без разрешения «SMS» отправка сообщений остаётся отключена.",
+                    Toast.LENGTH_LONG).show();
+            showCommunicationSettings();
+        } else if (requestCode == REQUEST_SMS_INBOUND_PERMISSION) {
+            boolean smsEnabled = database.isKidCommEnabled(
+                    DatabaseHelper.COMM_SMS_ENABLED, false);
+            boolean enabled = granted && smsEnabled;
+            database.setKidCommEnabled(DatabaseHelper.COMM_SMS_INBOUND_ENABLED, enabled);
+            Toast.makeText(this, enabled
+                            ? "Входящие SMS включены для разрешённых контактов."
+                            : (granted
+                                ? "Сначала включите SMS, затем входящие сообщения."
+                                : "Без разрешения на SMS входящие сообщения не сохраняются."),
+                    Toast.LENGTH_LONG).show();
+            showCommunicationSettings();
+        } else if (requestCode == REQUEST_CONTACTS_PERMISSION) {
+            String ruleType = pendingContactRule == null ? "allow" : pendingContactRule;
+            pendingContactRule = null;
+            if (granted) {
+                showDeviceContactPicker(ruleType);
+            } else {
+                Toast.makeText(this,
+                        "Без доступа к контактам можно добавлять номера вручную.",
+                        Toast.LENGTH_LONG).show();
+                showContactRuleManager(ruleType);
+            }
+        }
+    }
+
+    private void showCallScreeningInfo() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Входящие звонки (CallScreeningService)")
+                .setNegativeButton("Закрыть", null);
+        if (Build.VERSION.SDK_INT < 24) {
+            builder.setMessage("На Android 4.2–6.0 (API 17–23) CallScreeningService недоступен: "
+                    + "входящие звонки с запрещённых номеров не блокируются системой. "
+                    + "Внутренние экраны KidsHome и ограничения исходящих звонков/SMS "
+                    + "при этом работают.")
+                    .setPositiveButton("Понятно", null);
+        } else if (Build.VERSION.SDK_INT < 29) {
+            builder.setMessage("На Android 7.0–9 (API 24–28) CallScreeningService может "
+                    + "использовать только приложение-телефон по умолчанию; сторонний "
+                    + "лаунчер не может быть выбран фильтром входящих звонков. Входящие "
+                    + "звонки с запрещённых номеров на этих версиях не блокируются. "
+                    + "Фильтрация входящих доступна на Android 10+ после выдачи роли "
+                    + "«фильтрация звонков».")
+                    .setPositiveButton("Понятно", null);
+        } else {
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            boolean available = roles != null
+                    && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING);
+            boolean held = available && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
+            String status = held ? "Сейчас KidsHome назначен приложением фильтрации звонков."
+                    : (available ? "Роль фильтрации звонков пока не выдана."
+                    : "На этом устройстве роль фильтрации звонков недоступна.");
+            builder.setMessage(status + "\n\nКогда роль выдана, KidsHome отклоняет и скрывает "
+                            + "входящие с номерами, запрещёнными текущим режимом "
+                            + "(«только разрешённые» или «все, кроме запрещённых»). "
+                            + "Экстренные вызовы и входящие на устройстве без роли не контролируются.")
+                    .setPositiveButton(held ? "Открыть настройки" : "Настроить",
+                            new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface dialog, int which) {
+                                    requestCallScreeningRole();
+                                }
+                            });
+        }
+        builder.show();
+    }
+
+    private void requestCallScreeningRole() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                if (roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                    openCallScreeningSettings();
+                    return;
+                }
+                try {
+                    startActivityForResult(
+                            roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING),
+                            REQUEST_SCREENING_ROLE);
+                    return;
+                } catch (RuntimeException ignored) { }
+            }
+        }
+        openCallScreeningSettings();
+    }
+
+    private void openCallScreeningSettings() {
+        Intent intent = null;
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                intent = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+            } catch (RuntimeException ignored) { }
+        }
+        try {
+            if (intent == null) {
+                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.fromParts("package", getPackageName(), null));
+            }
+            startActivity(intent);
+        } catch (RuntimeException error) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.fromParts("package", getPackageName(), null));
+                startActivity(fallback);
+            } catch (RuntimeException ignored) {
+                Toast.makeText(this, "Не удалось открыть настройки фильтрации звонков.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void showSecurityGuidance() {
+        new AlertDialog.Builder(this)
+                .setTitle("Безопасность и закрепление экрана")
+                .setMessage("KidsHome — лаунчер с добросовестным (best-effort) ограничением. "
+                        + "Он не может надёжно скрыть шторку уведомлений, системные настройки, "
+                        + "другие приложения, системный экран звонка или экстренные вызовы "
+                        + "и не заменяет Device Owner/DPC.\n\n"
+                        + "Дополнительный барьер — «Закрепление экрана» (Screen Pinning): "
+                        + "откройте настройки безопасности, включите «Закрепление экрана», "
+                        + "затем откройте обзор недавних приложений и закрепите KidsHome "
+                        + "(на разных прошивках путь и кнопка могут отличаться).\n\n"
+                        + "Для ограничений времени обязательно включите уведомления "
+                        + "(на Android 10+ уведомление возвращает в KidsHome) и доступ "
+                        + "к статистике использования.")
+                .setPositiveButton("Настройки безопасности", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openSecuritySettings();
+                    }
+                })
+                .setNeutralButton("Уведомления", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openNotificationSettings();
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void openSecuritySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+        } catch (RuntimeException error) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (RuntimeException ignored) {
+                Toast.makeText(this, "Не удалось открыть настройки безопасности.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    // ---- Parent contact allow/block list editor ----
+
     private void showContactManager() {
-        final List<DatabaseHelper.KidContact> contacts = database.getKidAllowedContacts();
+        showContactRuleManager("allow");
+    }
+
+    private void showContactRuleManager(final String ruleType) {
+        final boolean allow = "allow".equals(ruleType);
+        final List<DatabaseHelper.KidContact> contacts = allow
+                ? database.getKidAllowedContacts()
+                : database.getKidBlockedContacts();
         final String[] labels = new String[contacts.size()];
         for (int i = 0; i < contacts.size(); i++) {
             DatabaseHelper.KidContact contact = contacts.get(i);
             labels[i] = contact.displayName + " — " + contact.phoneNumber;
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("Разрешённые контакты");
+                .setTitle(allow ? "Разрешённые контакты" : "Запрещённые контакты");
         if (labels.length == 0) {
-            builder.setMessage("Список пуст. Добавьте контакты, которым ребёнку разрешено звонить или писать из дока KidsHome.");
+            builder.setMessage(allow
+                    ? "Список пуст. Добавьте контакты, которым ребёнку разрешено звонить или писать из KidsHome."
+                    : "Список пуст. В режиме «все, кроме запрещённых» звонки и SMS на эти номера будут блокироваться.");
         } else {
             builder.setItems(labels, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
@@ -1181,15 +1616,21 @@ public final class KidsParentActivity extends Activity {
                     new AlertDialog.Builder(KidsParentActivity.this)
                             .setTitle(selected.displayName)
                             .setMessage(selected.phoneNumber)
-                            .setPositiveButton("Удалить из разрешённых", new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface d, int w) {
-                                    database.deleteKidAllowedContact(selected.phoneNumber);
-                                    showContactManager();
-                                }
-                            })
+                            .setPositiveButton(allow ? "Удалить из разрешённых"
+                                    : "Удалить из запрещённых",
+                                    new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int w) {
+                                            if (allow) {
+                                                database.deleteKidAllowedContact(selected.phoneNumber);
+                                            } else {
+                                                database.deleteKidBlockedContact(selected.phoneNumber);
+                                            }
+                                            showContactRuleManager(ruleType);
+                                        }
+                                    })
                             .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
                                 @Override public void onClick(DialogInterface d, int w) {
-                                    showContactManager();
+                                    showContactRuleManager(ruleType);
                                 }
                             }).show();
                 }
@@ -1197,14 +1638,74 @@ public final class KidsParentActivity extends Activity {
         }
         builder.setPositiveButton("Добавить", new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface dialog, int which) {
-                showAddContactDialog();
+                showAddContactDialog(ruleType);
+            }
+        });
+        builder.setNeutralButton("Из контактов", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface dialog, int which) {
+                ensureReadContactsForPicker(ruleType);
             }
         });
         builder.setNegativeButton("Закрыть", null);
         builder.show();
     }
 
-    private void showAddContactDialog() {
+    private void ensureReadContactsForPicker(final String ruleType) {
+        if (KidsCommsUtils.hasPermission(this, Manifest.permission.READ_CONTACTS)) {
+            showDeviceContactPicker(ruleType);
+            return;
+        }
+        pendingContactRule = ruleType;
+        showPermissionExplanation("Доступ к контактам",
+                "KidsHome прочитает список контактов только на этом устройстве, чтобы вы "
+                        + "выбрали номер для списка. Данные не отправляются в сеть и не передаются "
+                        + "третьим лицам.",
+                REQUEST_CONTACTS_PERMISSION,
+                new String[]{Manifest.permission.READ_CONTACTS});
+    }
+
+    private void showDeviceContactPicker(final String ruleType) {
+        final List<KidsCommsUtils.DeviceContact> contacts =
+                KidsCommsUtils.loadDeviceContacts(this, 300);
+        if (contacts.isEmpty()) {
+            Toast.makeText(this, "Контакты не найдены или доступ к контактам не разрешён.",
+                    Toast.LENGTH_LONG).show();
+            showContactRuleManager(ruleType);
+            return;
+        }
+        final String[] labels = new String[contacts.size()];
+        for (int i = 0; i < contacts.size(); i++) {
+            KidsCommsUtils.DeviceContact contact = contacts.get(i);
+            labels[i] = contact.displayName + " — " + contact.phoneNumber;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("allow".equals(ruleType)
+                        ? "Выбрать разрешённый контакт" : "Выбрать запрещённый контакт")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which < 0 || which >= contacts.size()) return;
+                        KidsCommsUtils.DeviceContact contact = contacts.get(which);
+                        if (database.saveKidContactRule(ruleType, contact.displayName,
+                                contact.phoneNumber)) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Контакт добавлен.", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Не удалось сохранить контакт.", Toast.LENGTH_LONG).show();
+                        }
+                        showContactRuleManager(ruleType);
+                    }
+                })
+                .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showContactRuleManager(ruleType);
+                    }
+                })
+                .show();
+    }
+
+    private void showAddContactDialog(final String ruleType) {
+        final boolean allow = "allow".equals(ruleType);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(4));
@@ -1218,21 +1719,21 @@ public final class KidsParentActivity extends Activity {
         form.addView(name);
         form.addView(phone);
         new AlertDialog.Builder(this)
-                .setTitle("Новый разрешённый контакт")
+                .setTitle(allow ? "Новый разрешённый контакт" : "Новый запрещённый контакт")
                 .setMessage("Введите имя и номер вручную. Данные хранятся только в KidsHome.")
                 .setView(form)
                 .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        if (database.saveKidAllowedContact(name.getText().toString(),
+                        if (database.saveKidContactRule(ruleType, name.getText().toString(),
                                 phone.getText().toString())) {
                             Toast.makeText(KidsParentActivity.this,
                                     "Контакт добавлен.", Toast.LENGTH_SHORT).show();
                         } else {
                             Toast.makeText(KidsParentActivity.this,
-                                    "Укажите имя и корректный номер (не менее 3 цифр).",
+                                    "Укажите корректный номер (не менее 3 цифр).",
                                     Toast.LENGTH_LONG).show();
                         }
-                        showContactManager();
+                        showContactRuleManager(ruleType);
                     }
                 })
                 .setNegativeButton("Отмена", null)
