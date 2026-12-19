@@ -55,7 +55,7 @@ Legend:
 
 - [ ] **Default SMS/MMS handler role — approved plan, not implemented** (Open; owner decisions recorded 2026-12-19)
   - Plan in `KIDSHOME_SPEC.md` §12: optional parent-controlled default SMS/MMS handler on API 21+ (hidden on API 13–20): role request on API 21–28 (`ACTION_CHANGE_DEFAULT`) and 29+ (`ROLE_SMS`), required manifest components (`SMS_DELIVER`, `WAP_PUSH_DELIVER`, exported `ACTION_SENDTO` activity, `ACTION_RESPOND_VIA_MESSAGE` service), system provider writes for incoming/outgoing SMS, notifications, policy enforcement for external intents, full incoming MMS receive/download/store (outgoing MMS not required and shows unsupported), parent-only quarantine of blocked SMS/MMS, pass-through of all incoming SMS/MMS when SMS is disabled while role is held, and Screen Pinning environment restriction baseline (12.7).
-  - No code, manifest, or permission changes yet; KidsHome remains a non-default SMS observer per `KIDSHOME_SPEC.md` §6. Open: distribution choice (sideload/F-Droid vs Play review), optional Device Owner/DPC lock-down (not approved; changes threat model, 12.9).
+  - No code, manifest, or permission changes yet; KidsHome remains a non-default SMS observer per `KIDSHOME_SPEC.md` §6. Distribution chosen: sideload/F-Droid (Play out of scope). Baseline environment restriction is Screen Pinning (12.7); Device Owner/DPC is not approved for code and has a separate draft TZ in `KIDSHOME_DEVICE_OWNER_SPEC.md` for later review.
   - Acceptance: implementation phases in §12.8 with CI green and device verification on API 21/24/29/34/35 plus Screen Pinning start/exit/unpin tests; no-`INTERNET` compatibility of MMS download must be confirmed before exposing the role request.
 
 - [ ] **Legacy code and attack-surface cleanup** (Open)
@@ -87,9 +87,9 @@ Legend:
   - Add signing config (secrets outside repo), `minifyEnabled`/ProGuard review, versioning/tagging, release workflow, GitHub Release with APK (instead of 14-day CI artifacts).
   - Acceptance: tagged release APK built by CI and installable.
 
-- [ ] **Store/distribution policy** (Open)
-  - Prepare policy justification for `FOREGROUND_SERVICE_SPECIAL_USE` and any call/SMS permissions; decide Play vs F-Droid/self-distribution.
-  - Acceptance: documented distribution decision and required policy texts.
+- [ ] **Store/distribution policy** (Decision recorded: sideload/F-Droid; listing/policy texts pending)
+  - Distribution chosen 2026-12-19 (`KIDSHOME_SPEC.md` §12.9): sideload/F-Droid; Google Play out of scope. Remaining: F-Droid metadata/listing descriptions and permission explanations (`FOREGROUND_SERVICE_SPECIAL_USE`, call/SMS permissions, privacy statement); revisit Play only if the owner changes the decision.
+  - Acceptance: documented distribution decision (done) and listing/policy texts.
 
 - [ ] **Dependency and repo hygiene** (Open)
   - Remove `jcenter()`, update legacy Support Libraries/AndroidX decision, clean stale `kids-home/*` branches, merge PR #22/#23, enable issues or link external tracker.
