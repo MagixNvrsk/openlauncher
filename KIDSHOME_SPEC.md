@@ -18,6 +18,7 @@ KidsHome is a complete replacement Android home screen for children. Children se
 - Prefer Android platform APIs. No Kotlin and no AndroidX migration (AndroidX requires API 21); retain only dependencies demonstrably required for API 13 compatibility.
 - API 21+: `UsageStatsManager`; API 13–20: legacy usage tracker described below.
 - API 24+: optional `CallScreeningService`; API 29+: `RoleManager` roles, including HOME and CALL_SCREENING where supported.
+- API 19+: optional default SMS/MMS handler role (draft proposal in §12; not implemented — current SMS behaviour remains observer-only per §6).
 - API 30+: declare package visibility using `<queries>` for MAIN/LAUNCHER. Do not request `QUERY_ALL_PACKAGES`.
 - Target API 35. Upgrade compile SDK as required; current upstream baseline compile/target is 29 and minSdk is 17, so this is a compatibility migration, not a version-number-only change.
 
@@ -94,6 +95,7 @@ Permissions are requested only when the parent enables/uses the relevant feature
 - **SMS:** outgoing SMS use `SmsManager` only for permitted numbers. Inbound SMS are stored locally and shown in internal conversations only when the parent enabled SMS and inbound SMS and granted `RECEIVE_SMS` + `READ_SMS`; disallowed senders are not stored in the message body (policy event only in `kid_phone_log`). KidsHome is not the default SMS app, so other SMS apps and their notifications can still show messages; system-wide SMS blocking is not claimed. In blocklist mode with `READ_CONTACTS` denied, only manually allowed contacts and (if enabled) dial-pad entry are listed. Messages from unknown non-blocked senders stay hidden until that number is added to contacts/allowlist or opened via dial pad.
 - **Incoming calls:** `KidsCallScreeningService` is declared for API 24+ and fails open on errors. On API 29+ after the parent grants `ROLE_CALL_SCREENING`, incoming calls from disallowed numbers are disallowed/rejected and skipped in notifications; outgoing call details reported on API 29+ are forwarded without blocking. On API 24–28 only the default dialer can use call screening, and below API 24 the API does not exist, so incoming calls are not blocked or logged there. Emergency calls are not blocked.
 - **Permission timing and distribution:** `READ_CONTACTS`, `CALL_PHONE`, `SEND_SMS`, `RECEIVE_SMS` and `READ_SMS` are declared with `<uses-feature android:name="android.hardware.telephony" android:required="false" />`; none are requested at startup. Each is requested only after a parent-facing explanation when the parent enables the linked feature or chooses device contacts; denial leaves the feature off and offers the manual fallback where applicable. Sideload/F-Droid distribution is the current target; Google Play call/SMS policy review is still required before Play distribution.
+- **Default SMS/MMS handler role:** optional future work is specified as a draft in §12. It is not approved or implemented; KidsHome remains a non-default SMS observer and §6 above stays authoritative for current behaviour (no manifest components, permissions or role requests for default SMS have been added).
 
 ## 7. Parent mode and PIN
 
@@ -147,6 +149,84 @@ Two themes: Boys and Girls, with different palettes, icons, sounds and wallpaper
 - Parent can configure five dock slots; desktops, wallpapers, groups and app visibility are PIN-protected.
 - The app makes no internet requests and has no INTERNET permission.
 - On API 13, unsupported features are hidden/degraded safely without crashes.
+
+## 12. Proposal — default SMS/MMS handler role (draft, not implemented)
+
+**Status:** Draft for project-owner review (2026-12-19). This section is not an approved requirement and no code, manifest or permission changes accompany it. Until it is explicitly approved and implemented, current behaviour remains that of §6: KidsHome is not the default SMS app and only observes `SMS_RECEIVED`.
+
+### 12.1 Goal and non-goals
+
+- **Goal:** provide an optional, parent-controlled mode (API 19+, possibly API 21+ — see 12.8) in which KidsHome is the device's default SMS handler. It would receive `SMS_DELIVER` / `WAP_PUSH_DELIVER`, apply the same allowlist/blocklist policy to system delivery, notifications, outgoing sends and external SMS intents, and write permitted messages into the system Telephony provider.
+- **Non-goals and honest limits:**
+  - This is not OS-wide SMS blocking. Other apps holding `RECEIVE_SMS` may still receive the non-abortable `SMS_RECEIVED` notification broadcast and observe incoming messages; KidsHome cannot block that broadcast.
+  - The user/parent can still change the default SMS app in Android Settings; KidsHome cannot prevent that without Device Owner/DPC.
+  - `INTERNET` remains forbidden (§9). No network access beyond platform telephony APIs as constrained in 12.5.
+  - API 13–18 has no default SMS role; SMS remains observer-only there.
+
+### 12.2 API-level behaviour
+
+| API | Selection / status | Behaviour |
+|---|---|---|
+| 13–18 | No default SMS role exists | Hide default-role UI; keep the §6 observer model. |
+| 19–28 | Check `Telephony.Sms.getDefaultSmsPackage()`; request via `Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT` with `EXTRA_PACKAGE_NAME` (system confirmation UI) | Eligible only when every required manifest component in 12.3 is present; the app cannot grant itself the role. |
+| 29+ | `RoleManager.ROLE_SMS` (`isRoleAvailable`, `isRoleHeld`, `createRequestRoleIntent`); verify with `getDefaultSmsPackage()` | If the role is unavailable or there is no telephony messaging feature, hide/disable the option with a clear explanation. |
+
+If MMS download cannot be supported safely on API 19–20 without adding `INTERNET`, default-role mode should be limited to API 21+ and the option hidden below that version (to be decided in 12.8).
+
+### 12.3 Required manifest components (when implemented)
+
+- **SMS delivery receiver:** intent filter for `android.provider.Telephony.SMS_DELIVER`, `android:exported="true"`, `android:permission="android.permission.BROADCAST_SMS"`; requires runtime `RECEIVE_SMS`.
+- **MMS/WAP Push delivery receiver:** intent filter for `android.provider.Telephony.WAP_PUSH_DELIVER` with `<data android:mimeType="application/vnd.wap.mms-message" />`, `android:exported="true"`, `android:permission="android.permission.BROADCAST_WAP_PUSH"`.
+- **Exported `ACTION_SENDTO` activity:** `CATEGORY_DEFAULT` and schemes `sms`, `smsto`, `mms`, `mmsto`. It must parse destination and optional text, never auto-send, apply the allowlist/blocklist policy, and show a child-friendly error for disallowed numbers or unavailable SMS. It is callable by other apps, so all extras must be validated and treated as untrusted.
+- **Exported `ACTION_RESPOND_VIA_MESSAGE` service:** `CATEGORY_DEFAULT`, schemes `sms`, `smsto`, `mms`, `mmsto`, `android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE"`. It is reachable only by the system/Phone app (signature permission), but must still validate the destination and enforce the same policy; no bypass is allowed.
+- **Permissions:** add `RECEIVE_MMS` and `RECEIVE_WAP_PUSH` to the existing SMS permissions and keep `<uses-feature android:name="android.hardware.telephony" android:required="false" />`. Do not declare `WRITE_SMS` speculatively: write access to the Telephony provider is granted to the default handler through the platform role/AppOps; verify on target APIs during implementation and keep Play declarations consistent.
+- **Existing `SMS_RECEIVED` receiver:** remains for non-default mode and API < 19 only. While KidsHome is the default handler, `SMS_DELIVER` is the single ingestion path; duplicate storage/notification must be prevented.
+
+### 12.4 Role request, permission order and feature lifecycle
+
+- The option lives in PIN-protected parent settings (API 19+ or 21+, telephony feature present). It first shows an explanation screen: KidsHome would receive all SMS/MMS, disallowed messages would not be stored/notified by KidsHome, other apps with `RECEIVE_SMS` may still observe `SMS_RECEIVED`, the role can be changed back in Android Settings, and best-effort limits remain. Only then is the system role dialog launched. The app never changes the role silently.
+- For default-role mode, request the role **before** SMS runtime permissions (Google Play default-handler rule). After the role is held, request the needed runtime permissions (`RECEIVE_SMS`, `READ_SMS`, `SEND_SMS`, and `RECEIVE_MMS` / `RECEIVE_WAP_PUSH` where applicable) with explanations; denial leaves the affected feature off and shows guidance.
+- Re-check role status on resume. If the role is lost (user selected another app), stop provider writes and default-delivery handling, show the status in parent settings, and do not crash; existing local conversations remain readable.
+- If the parent disables SMS or inbound SMS while KidsHome still holds the role, messages must not be silently lost. The parent sees a warning and a shortcut to Android Default apps settings; while the role is still held, KidsHome runs **pass-through delivery** (writes all incoming SMS to the system provider and posts a basic notification, with policy filtering disabled because the feature was turned off) — or alternatively disabling is blocked until the role is released. Final choice is listed in 12.8.
+- **Distribution policy:** Google Play allows SMS permissions for the default handler only (or an approved exception) and requires the role request before permission prompts, a privacy policy, core-functionality disclosure and a Permissions Declaration Form. A home-screen launcher acting as an SMS client carries significant Play review risk; the current target remains sideload/F-Droid. For Play builds, non-default observer mode using SMS permissions is not compliant and must be disabled without the role/approved exception.
+
+### 12.5 Delivery, MMS and storage behaviour
+
+- **Incoming SMS (`SMS_DELIVER`):** parse single/multipart PDUs with API guards and normalize the sender through `KidsCommunicationPolicy`. If SMS/inbound is enabled and the sender is allowed, save locally (`kid_sms_messages`) **and** insert into the system `Telephony.Sms` Inbox (correct thread, address, date and read state), then post a notification that opens the internal conversation. If the sender is disallowed, store neither the body in the local database nor a provider row, do not notify, and record only a policy event in `kid_phone_log`.
+- **Notifications:** local notification channel with privacy-respecting content, an explicit PendingIntent (immutable where supported), and Android 13+ permission handling aligned with §7. Tapping opens the non-exported internal conversation.
+- **Outgoing SMS while default:** the system no longer writes app-sent messages to the provider automatically. After policy checks and `SmsManager` send, insert the message into `Telephony.Sms.Sent` (and reflect failure/delivery status via explicit PendingIntents where implemented) in addition to the local database. `ACTION_SENDTO` opens a safe compose path with explicit send (never auto-send). `RESPOND_VIA_MESSAGE` sends only to policy-allowed numbers and rejects disallowed ones.
+- **Provider persistence:** writes must be additive to existing user messages. Never delete or rewrite existing threads/messages; handle provider exceptions without crashing; missing role/permission degrades safely.
+- **MMS (required so the default role does not break MMS):**
+  - Handle `WAP_PUSH_DELIVER` by parsing the MMS notification, applying sender policy, downloading through platform `SmsManager.downloadMultimediaMessage` on API 21+ (API 19–20 needs a verified compatible path), storing incoming MMS in `Telephony.Mms` and notifying for allowed senders. Blocked senders are neither downloaded/stored nor notified (policy event only).
+  - If MMS compose/send is not implemented in the first stage, `mms:` / `mmsto:` intents and MMS attachments must show a clear localized “MMS is not supported” message and never silently drop content. Leaving `WAP_PUSH_DELIVER` unhandled is not acceptable because it would lose incoming MMS.
+  - **No-`INTERNET` invariant:** MMS download must work through platform MMS/telephony APIs without adding `INTERNET` to the app manifest. If any target API or OEM requires app-level network permission, implementation is blocked and must be escalated rather than relaxing §9.
+  - MMS PDUs are untrusted network input: parse defensively with bounds checks, catch malformed input and never crash.
+
+### 12.6 Threat-model and risk notes
+
+- Residual risks remain: `SMS_RECEIVED` observers in other apps, default-app switching in Settings, notification shade/other apps (same best-effort model as §6/§7).
+- As default handler KidsHome would process verification codes and private SMS locally; data stays on-device, blocked-sender bodies are not stored/logged, and nothing is sent anywhere.
+- Exported surface: `ACTION_SENDTO` is callable by any app (validate input, never auto-send, enforce policy); `ACTION_RESPOND_VIA_MESSAGE` is protected by the signature-level `SEND_RESPOND_VIA_MESSAGE` permission but still enforces policy.
+- Role loss/disable must not drop messages; the pass-through decision in 12.8 is a prerequisite.
+- MMS parsing is a large attack surface; defensive parsing and negative tests are required.
+- Play policy rejection risk and OEM differences (dual SIM, MMS APN, provider columns, role quirks) are expected; device verification is mandatory.
+
+### 12.7 Implementation plan and acceptance (only after approval)
+
+1. Do not expose the role request or declare default-role components until SMS and MMS delivery work end-to-end; being selected as default without delivery would lose messages.
+2. Implement `SMS_DELIVER`, provider writes, notifications, outgoing provider writes, external `SENDTO` / `RESPOND_VIA_MESSAGE` policy enforcement, and pass-through on disable/role loss, with tests.
+3. Implement `WAP_PUSH_DELIVER` and MMS receive/download/store/notify/error paths; verify the no-`INTERNET` invariant on target APIs.
+4. Add parent UI for role request/status/permission ordering and update `AGENT.md`, `ROADMAP.md`, `README.md` and `ARCHITECTURE.md`.
+5. Tests: unit tests for policy reuse, mode/role state transitions and pure parsing helpers; device tests on API 19 (if supported), 24, 29, 34 and 35 plus an OEM build covering role prompt, SMS in/out provider rows, blocked sender not stored/notified, external intents, MMS receive, role loss, no-SIM, missing permissions and merged manifests without `INTERNET`.
+6. Acceptance: CI green and the device matrix recorded; until then the feature is not implemented and §6 remains current.
+
+### 12.8 Decisions needed before implementation
+
+- Build full MMS receive (and decide whether MMS send is in the first stage) or defer the default SMS role entirely.
+- Distribution: sideload/F-Droid only, or pursue Google Play review for a launcher as default SMS handler.
+- Whether parents get a quarantine view of blocked SMS content (current proposal: discard body, policy event only) or only the event log.
+- Behaviour when SMS is disabled while the role is held (proposed pass-through vs blocking disable until role release).
+- Minimum API for default-role mode: 19+ everywhere, or 21+ if MMS cannot be supported safely on API 19–20 without `INTERNET`.
 
 ## Release verification checklist
 

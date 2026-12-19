@@ -14,7 +14,7 @@ Legend:
 - Java-only fork, package `com.benny.openlauncher`; no `INTERNET`, no third-party analytics SDKs.
 - Toolchain: Gradle 8.13, AGP 8.11.2, Java 17, `compileSdk 36`, `targetSdk 29`, `minSdk 17`; Support Libraries 28.0.0; `jcenter()` still present.
 - Build flavors/tasks: `assembleFlavorAtestDebug`, `testFlavorDefaultDebugUnitTest`, `lintFlavorDefaultDebug`; lint runs with `abortOnError false`.
-- Unit tests: 2 classes / 19 tests (`AppManagerTest`, `KidsTimeLimitPolicyTest`). No migration, PIN, wallpaper, service or instrumented tests.
+- Unit tests: 4 classes / 34 tests (`AppManagerTest`, `KidsTimeLimitPolicyTest`, `KidsQuotaScopeResolverTest`, `KidsCommunicationPolicyTest`). No migration, PIN, wallpaper or instrumented tests.
 - No release build, signing config, git tag or GitHub release; CI APK artifacts expire in 14 days.
 - Open docs PR #22 and audit-fix PRs #23/#24; Actions are enabled on the fork: manual `workflow_dispatch` runs 50466869878 (PR #23) and 50466876072 (PR #24) passed. PR #25 (internal calls/SMS + threat model) passed CI run 50468316694; its branch also expands workflow triggers to all `kids-home/**` branches.
 
@@ -52,6 +52,11 @@ Legend:
 - [ ] **minSdk 13 vs 17 decision** (Open)
   - Specification targets minSdk 13, build is minSdk 17; API 13–16 paths do not exist. Either implement guarded fallbacks and tests, or formally raise the spec minimum to 17.
   - Acceptance: decision recorded in `KIDSHOME_SPEC.md` and `AGENT.md`; build matches.
+
+- [ ] **Default SMS/MMS handler role — specification draft only** (Open; awaiting owner decisions)
+  - Draft in `KIDSHOME_SPEC.md` §12: optional parent-controlled default SMS handler on API 19+ (possibly 21+): role request on API 19–28 (`ACTION_CHANGE_DEFAULT`) and 29+ (`ROLE_SMS`), required manifest components (`SMS_DELIVER`, `WAP_PUSH_DELIVER`, exported `ACTION_SENDTO` activity, `ACTION_RESPOND_VIA_MESSAGE` service), system provider writes for incoming/outgoing SMS, notifications, policy enforcement for external intents, MMS receive/download path, role-loss/disable pass-through, Play policy and residual risks.
+  - No code, manifest, or permission changes yet; KidsHome remains a non-default SMS observer per `KIDSHOME_SPEC.md` §6. Owner decisions needed in §12.8 (MMS scope, distribution, blocked-SMS handling, disable behaviour, minimum API).
+  - Acceptance: owner decisions recorded, then implementation phases in §12.7 with CI green and device verification on API 19/24/29/34/35; no-`INTERNET` compatibility of MMS download must be confirmed before exposing the role request.
 
 - [ ] **Legacy code and attack-surface cleanup** (Open)
   - Remove unused upstream OpenLauncher code still present in the manifest/project: old `HomeActivity`, `SettingsActivity`, drawers, widgets, `NotificationListener`, `DeviceAdminReceiver`, `AddShortcutActivity`, `FilePickerActivity`, etc. Audit exported components (e.g. `OnBoardActivity` with MAIN/LAUNCHER currently leads into KidsHome).
