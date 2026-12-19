@@ -95,4 +95,52 @@ public class KidsTimeLimitPolicyTest {
         assertTrue(decision.allowed);
     }
 
+    @Test public void appScheduleBlocksOutsideItsWindowEvenWhenGroupIsOpen() {
+        KidsTimeLimitPolicy.Limit group = new KidsTimeLimitPolicy.Limit(
+                "group", "games", 0, 9 * 60, 17 * 60, 0x7f);
+        KidsTimeLimitPolicy.Limit app = new KidsTimeLimitPolicy.Limit(
+                "app", "com.game/Main", 0, 12 * 60, 20 * 60, 0x7f);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                0, null, 0, group, 0, app, 1, 11 * 60);
+        assertFalse(decision.allowed);
+        assertEquals("app", decision.blockingScope);
+        assertEquals("com.game/Main", decision.blockingScopeId);
+    }
+
+    @Test public void appDailyLimitDoesNotDisableGroupSchedule() {
+        KidsTimeLimitPolicy.Limit group = new KidsTimeLimitPolicy.Limit(
+                "group", "games", 0, 9 * 60, 17 * 60, 0x7f);
+        KidsTimeLimitPolicy.Limit app = new KidsTimeLimitPolicy.Limit(
+                "app", "com.game/Main", 10);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                0, null, 0, group, 0, app, 1, 18 * 60);
+        assertFalse(decision.allowed);
+        assertEquals("group", decision.blockingScope);
+        assertEquals("games", decision.blockingScopeId);
+    }
+
+    @Test public void scheduleOnlyAppDoesNotDisableGroupDailyLimit() {
+        KidsTimeLimitPolicy.Limit group = new KidsTimeLimitPolicy.Limit(
+                "group", "games", 60);
+        KidsTimeLimitPolicy.Limit app = new KidsTimeLimitPolicy.Limit(
+                "app", "com.game/Main", 0, 12 * 60, 20 * 60, 0x7f);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                0, null, 60 * 60, group, 0, app, 1, 13 * 60);
+        assertFalse(decision.allowed);
+        assertEquals("group", decision.blockingScope);
+        assertEquals("games", decision.blockingScopeId);
+    }
+
+    @Test public void appDailyLimitStillOverridesGroupDailyLimitWithGroupScheduleOpen() {
+        KidsTimeLimitPolicy.Limit group = new KidsTimeLimitPolicy.Limit(
+                "group", "games", 60, 9 * 60, 17 * 60, 0x7f);
+        KidsTimeLimitPolicy.Limit app = new KidsTimeLimitPolicy.Limit(
+                "app", "com.game/Main", 10);
+        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(
+                0, null, 20 * 60, group, 5 * 60, app, 1, 13 * 60);
+        assertTrue(decision.allowed);
+        assertEquals("app", decision.blockingScope);
+        assertEquals(5 * 60, decision.remainingSeconds);
+    }
+
 }

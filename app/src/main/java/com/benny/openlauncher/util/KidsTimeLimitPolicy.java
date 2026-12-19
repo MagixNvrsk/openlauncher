@@ -107,15 +107,20 @@ public final class KidsTimeLimitPolicy {
             return new Decision(false, 0, "total", total.scopeId);
         }
 
-        Limit selected = app != null && app.isEnabled() ? app : group;
-        if (hasClock && selected != null && selected.hasSchedule
-                && !selected.isScheduledAt(dayOfWeekMondayZero, minuteOfDay)) {
-            return new Decision(false, 0, selected.scopeType, selected.scopeId);
-        }
-
         int remaining = Integer.MAX_VALUE;
         String scope = null;
         String scopeId = null;
+
+        // Schedules and daily quotas are independent dimensions: an app-specific
+        // schedule overrides only the group schedule, and an app daily quota
+        // overrides only the group daily quota. A schedule-only app override must
+        // not disable the group's daily quota, and an app daily quota must not
+        // disable the group's schedule window.
+        Limit scheduleLimit = app != null && app.hasSchedule ? app : group;
+        if (hasClock && scheduleLimit != null && scheduleLimit.hasSchedule
+                && !scheduleLimit.isScheduledAt(dayOfWeekMondayZero, minuteOfDay)) {
+            return new Decision(false, 0, scheduleLimit.scopeType, scheduleLimit.scopeId);
+        }
 
         if (total != null && total.dailyMinutes > 0) {
             int left = remaining(total, usedTotalSeconds);
@@ -124,14 +129,15 @@ public final class KidsTimeLimitPolicy {
             scopeId = total.scopeId;
         }
 
-        int selectedUsed = app != null && app.isEnabled()
-                ? usedAppSeconds : usedGroupSeconds;
-        if (selected != null && selected.dailyMinutes > 0) {
-            int left = remaining(selected, selectedUsed);
+        boolean appHasDailyLimit = app != null && app.dailyMinutes > 0;
+        Limit dailyLimit = appHasDailyLimit ? app : group;
+        int dailyUsed = appHasDailyLimit ? usedAppSeconds : usedGroupSeconds;
+        if (dailyLimit != null && dailyLimit.dailyMinutes > 0) {
+            int left = remaining(dailyLimit, dailyUsed);
             if (left < remaining) {
                 remaining = left;
-                scope = selected.scopeType;
-                scopeId = selected.scopeId;
+                scope = dailyLimit.scopeType;
+                scopeId = dailyLimit.scopeId;
             }
         }
 

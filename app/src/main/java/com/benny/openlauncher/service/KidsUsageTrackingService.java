@@ -244,14 +244,17 @@ public final class KidsUsageTrackingService extends Service {
         }
         String component = foregroundPackage + "/" + (foregroundClass == null ? "" : foregroundClass);
         long groupId = database.getKidGroupIdForComponent(component);
+        Calendar calendar = Calendar.getInstance();
+        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.getTime());
         DatabaseHelper.KidTimeLimit totalRow = database.getKidTimeLimit("total", "all");
         DatabaseHelper.KidTimeLimit groupRow = groupId < 0 ? null : database.getKidTimeLimit("group", String.valueOf(groupId));
         DatabaseHelper.KidTimeLimit appRow = database.getKidTimeLimit("app", component);
-        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow);
-        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow);
-        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow);
-        Calendar calendar = Calendar.getInstance();
-        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.getTime());
+        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow,
+                database.getKidApprovedExtraMinutes(day, "total", "all"));
+        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow,
+                database.getKidApprovedExtraMinutes(day, "group", String.valueOf(groupId)));
+        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow,
+                database.getKidApprovedExtraMinutes(day, "app", component));
         int dayOfWeek = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7;
         int minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE);
         int usedTotal = database.getKidTotalUsageSeconds(day);
@@ -264,8 +267,10 @@ public final class KidsUsageTrackingService extends Service {
         showQuotaAlert();
     }
 
-    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row) {
+    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row,
+                                                     int extraMinutes) {
         if (row == null) return null;
+        int approvedExtra = Math.max(0, extraMinutes);
         String encoded = row.scheduleJson;
         if (encoded != null && encoded.startsWith("v1|")) {
             String[] parts = encoded.split("\\|");
@@ -275,12 +280,14 @@ public final class KidsUsageTrackingService extends Service {
                     int start = Integer.parseInt(parts[2]);
                     int end = Integer.parseInt(parts[3]);
                     if (mask > 0 && mask <= 0x7f && start >= 0 && start < 1440 && end >= 0 && end < 1440)
-                        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes, start, end, mask);
+                        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId,
+                                row.dailyMinutes + approvedExtra, start, end, mask);
                 } catch (NumberFormatException ignored) { }
             }
         }
-        if (row.dailyMinutes <= 0) return null;
-        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes);
+        int effectiveMinutes = row.dailyMinutes + approvedExtra;
+        if (effectiveMinutes <= 0) return null;
+        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, effectiveMinutes);
     }
 
     private void showQuotaAlert() {
