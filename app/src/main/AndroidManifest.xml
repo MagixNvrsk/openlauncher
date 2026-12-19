@@ -24,6 +24,8 @@
     </queries>
 
     <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:resizeableActivity="false"
         android:name="com.benny.openlauncher.AppObject"
         android:hardwareAccelerated="true"
@@ -34,7 +36,8 @@
         android:stateNotNeeded="true"
         android:taskAffinity=""
         android:theme="@style/Home.Light"
-        android:requestLegacyExternalStorage="true">
+        android:requestLegacyExternalStorage="true"
+        tools:targetApi="31">
 
         <meta-data
             android:name="android.max_aspect"
