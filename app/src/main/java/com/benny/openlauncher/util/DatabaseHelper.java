@@ -151,6 +151,27 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return components;
     }
 
+    /** Returns every approved launcher component for a package, ordered deterministically. */
+    public List<String> getKidAllowedAppComponentsForPackage(String packageName) {
+        List<String> components = new ArrayList<>();
+        if (packageName == null || packageName.trim().length() == 0) return components;
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT package_name, activity_name FROM kid_allowed_apps WHERE package_name = ? ORDER BY position ASC, activity_name ASC",
+                new String[]{packageName});
+        try {
+            while (cursor.moveToNext()) {
+                String pkg = cursor.getString(0);
+                String activity = cursor.getString(1);
+                if (pkg != null && activity != null && activity.length() > 0) {
+                    components.add(pkg + "/" + activity);
+                }
+            }
+        } finally {
+            cursor.close();
+        }
+        return components;
+    }
+
     /** Replaces only one category; approvals in other categories are preserved. */
     public void replaceKidAllowedAppsForGroup(long groupId, List<String> components) {
         SQLiteDatabase db = getWritableDatabase();
