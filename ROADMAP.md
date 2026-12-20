@@ -20,7 +20,7 @@ Legend:
 - PR stack #23–#27 and the docs PR #22 were merged into `master` on 2026-12-20 (final merge commit `422ff70a`); post-merge master CI run #180 (`50651840677`) passed: debug APK build, 75 unit tests / 0 failures, Android Lint, artifact upload (`kidshome-baseline-180`, 6,082,836 bytes, expires 2027-01-03).
 - No release build, signing config, git tag or GitHub release; CI APK artifacts expire in 14 days.
 - Actions are enabled on the fork; CI triggers cover every `kids-home/**` branch. No feature is device-verified yet.
-- Stale `kids-home/*` branches cleaned on 2026-12-20: all 27 feature branches deleted; every branch was the head of a merged PR, so history stays reachable through the PR refs.
+- Branch cleanup pending (2026-12-20): 27 stale `kids-home/*` feature branches are listed for deletion below. Every branch is the head of a merged PR, so history stays reachable through the PR refs.
 
 ## Merged PR stack (2026-12-20)
 
@@ -36,7 +36,41 @@ All six PRs were merged into `master`; post-merge CI on master is green.
 | 6 | #22 | `kids-home/notification-docs-and-android-audit-roadmap` | Docs-only: PR #21 notification status + Android compatibility audit | Merged (merge commit `422ff70a`); master CI run #180 green |
 
 - [x] Merge the stack and keep `master` green (done 2026-12-20; final merge commit `422ff70a`; run #180).
-- [x] Close/delete stale `kids-home/*` branches (done 2026-12-20: all 27 feature branches removed).
+- [ ] Close/delete stale `kids-home/*` branches (planned; full list in the next section). Note: an automated cleanup attempt on 2026-12-20 moved each branch tip with a commit that removes `README.md`; deleting the branches discards it, while restoring the file from master repairs any branch that is kept.
+
+## Branch cleanup list (2026-12-20)
+
+All PRs #1–#27 are verified merged; each branch below is the head of exactly one merged PR, so deleting it keeps history reachable through the PR refs. Delete after PR #28 merge, e.g. `git push origin --delete kids-home/<name>` or via the GitHub UI.
+
+| Branch (head commit before cleanup attempt) | PR |
+|---|---|
+| `kids-home/active-quota-monitor` (`69557ca`) | #4 |
+| `kids-home/contact-allowlist` (`c19b7ae`) | #6 |
+| `kids-home/default-sms-impl` (`5963ef1`) | #27 |
+| `kids-home/default-sms-spec` (`6e167bb`) | #26 |
+| `kids-home/dock-actions` (`81d504a`) | #5 |
+| `kids-home/docs-after-time-requests` (`72b3874`) | #13 |
+| `kids-home/docs-api35-toolchain` (`f448a9d`) | #17 |
+| `kids-home/docs-api36-toolchain` (`f115ea0`) | #20 |
+| `kids-home/docs-first-run-checklist` (`13d7ecd`) | #15 |
+| `kids-home/docs-status-audit` (`fa425b5`) | #11 |
+| `kids-home/fgs-special-use-api34` (`49a69ed`) | #19 |
+| `kids-home/first-run-setup` (`c55f46b`) | #14 |
+| `kids-home/gallery-wallpaper` (`dd01192`) | #8 |
+| `kids-home/internal-calls-sms` (`9e26478`) | #25 |
+| `kids-home/monitor-package-fallback` (`6db4bdc`) | #24 |
+| `kids-home/notification-docs-and-android-audit-roadmap` (`282560e`) | #22 |
+| `kids-home/parent-notification-settings` (`4d14816`) | #21 |
+| `kids-home/pin-management` (`ec6e81b`) | #9 |
+| `kids-home/preparation` (`4e20597`) | #1 |
+| `kids-home/review-fixes` (`3c643b8`) | #23 |
+| `kids-home/schedules` (`44e6249`) | #2 |
+| `kids-home/statistics` (`acee75e`) | #3 |
+| `kids-home/time-extension-requests` (`4e89fa7`) | #12 |
+| `kids-home/toolchain-agp86-api35` (`fd558c6`) | #16 |
+| `kids-home/toolchain-agp811-api36` (`38a15a6`) | #18 |
+| `kids-home/wallpaper-size-limit` (`518df57`) | #10 |
+| `kids-home/wallpaper-themes` (`247868c`) | #7 |
 
 ## P0 — blockers before real child use
 
@@ -174,7 +208,7 @@ Phase F — Record and close:
 - [ ] **Dependency and repo hygiene** (Open)
   - Remove `jcenter()` and update the legacy Support Libraries/AndroidX decision.
   - [x] Merge the open PR stack #22–#27 bottom-up (done 2026-12-20).
-  - [x] Clean stale `kids-home/*` branches (done 2026-12-20; all 27 feature branches deleted).
+  - [ ] Clean stale `kids-home/*` branches (planned; full list in the branch cleanup section).
   - Enable issues or link an external tracker.
   - Acceptance: clean build after repository refresh; branch list pruned.
 
