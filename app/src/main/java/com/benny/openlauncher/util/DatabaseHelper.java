@@ -48,7 +48,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 4);
+        super(c, DATABASE_HOME, null, 5);
         _db = getWritableDatabase();
         _context = c;
     }
@@ -64,6 +64,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         createKidsHomeTables(db);
         createKidTimeRequestTables(db);
         createKidCommunicationTables(db);
+        createKidSmsQuarantineTables(db);
     }
 
     /** Schema upgrades are additive; the existing launcher layout must never be dropped. */
@@ -71,6 +72,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         if (oldVersion < 2) createKidsHomeTables(db);
         if (oldVersion < 3) createKidTimeRequestTables(db);
         if (oldVersion < 4) createKidCommunicationTables(db);
+        if (oldVersion < 5) createKidSmsQuarantineTables(db);
     }
 
     @Override
@@ -635,6 +637,210 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_contact_rules (phone_number TEXT PRIMARY KEY, display_name TEXT, rule_type TEXT NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_sms_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, contact_number TEXT NOT NULL, direction TEXT NOT NULL, body TEXT NOT NULL, timestamp INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_sms_contact_time ON kid_sms_messages(contact_number, timestamp)");
+    }
+
+    // ---- Parent-only quarantine for blocked default-SMS-role messages (schema v5) ----
+
+    public static final String QUARANTINE_TYPE_SMS = "sms";
+    public static final String QUARANTINE_TYPE_MMS = "mms";
+    public static final String QUARANTINE_STATE_NONE = "none";
+    public static final String QUARANTINE_STATE_DOWNLOADING = "downloading";
+    public static final String QUARANTINE_STATE_DOWNLOADED = "downloaded";
+    public static final String QUARANTINE_STATE_FAILED = "failed";
+    public static final String QUARANTINE_STATE_EXPIRED = "expired";
+
+    private void createKidSmsQuarantineTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_sms_quarantine ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "message_type TEXT NOT NULL, "
+                + "sender TEXT NOT NULL, "
+                + "body TEXT NOT NULL DEFAULT '', "
+                + "subject TEXT NOT NULL DEFAULT '', "
+                + "timestamp INTEGER NOT NULL, "
+                + "reason TEXT NOT NULL, "
+                + "content_location TEXT NOT NULL DEFAULT '', "
+                + "transaction_id TEXT NOT NULL DEFAULT '', "
+                + "size_bytes INTEGER NOT NULL DEFAULT 0, "
+                + "expiry_ms INTEGER NOT NULL DEFAULT 0, "
+                + "subscription_id INTEGER NOT NULL DEFAULT -1, "
+                + "download_started_ms INTEGER NOT NULL DEFAULT 0, "
+                + "download_state TEXT NOT NULL DEFAULT 'none', "
+                + "download_error TEXT NOT NULL DEFAULT '', "
+                + "local_path TEXT NOT NULL DEFAULT '', "
+                + "summary TEXT NOT NULL DEFAULT '', "
+                + "created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_sms_quarantine_time ON kid_sms_quarantine(timestamp DESC)");
+    }
+
+    public static final class KidQuarantineEntry {
+        public final long id;
+        public final String messageType;
+        public final String sender;
+        public final String body;
+        public final String subject;
+        public final long timestamp;
+        public final String reason;
+        public final String contentLocation;
+        public final String transactionId;
+        public final long sizeBytes;
+        public final long expiryMs;
+        public final int subscriptionId;
+        public final long downloadStartedMs;
+        public final String downloadState;
+        public final String downloadError;
+        public final String localPath;
+        public final String summary;
+        public final long createdAt;
+
+        public KidQuarantineEntry(long id, String messageType, String sender, String body,
+                                  String subject, long timestamp, String reason,
+                                  String contentLocation, String transactionId, long sizeBytes,
+                                  long expiryMs, int subscriptionId, long downloadStartedMs,
+                                  String downloadState, String downloadError,
+                                  String localPath, String summary, long createdAt) {
+            this.id = id;
+            this.messageType = messageType;
+            this.sender = sender;
+            this.body = body;
+            this.subject = subject;
+            this.timestamp = timestamp;
+            this.reason = reason;
+            this.contentLocation = contentLocation;
+            this.transactionId = transactionId;
+            this.sizeBytes = sizeBytes;
+            this.expiryMs = expiryMs;
+            this.subscriptionId = subscriptionId;
+            this.downloadStartedMs = downloadStartedMs;
+            this.downloadState = downloadState;
+            this.downloadError = downloadError;
+            this.localPath = localPath;
+            this.summary = summary;
+            this.createdAt = createdAt;
+        }
+    }
+
+    public long insertKidSmsQuarantineSms(String sender, String body, long timestamp,
+                                          String reason) {
+        if (sender == null) sender = "";
+        if (body == null || body.length() == 0) return -1L;
+        ContentValues values = new ContentValues();
+        values.put("message_type", QUARANTINE_TYPE_SMS);
+        values.put("sender", limit(sender, 64));
+        values.put("body", body);
+        values.put("subject", "");
+        values.put("timestamp", timestamp > 0 ? timestamp : System.currentTimeMillis());
+        values.put("reason", reason == null ? "" : reason);
+        values.put("content_location", "");
+        values.put("transaction_id", "");
+        values.put("size_bytes", (long) body.getBytes(
+                java.nio.charset.Charset.forName("UTF-8")).length);
+        values.put("expiry_ms", 0L);
+        values.put("download_state", QUARANTINE_STATE_NONE);
+        values.put("download_error", "");
+        values.put("local_path", "");
+        values.put("summary", "");
+        values.put("created_at", System.currentTimeMillis());
+        return getWritableDatabase().insert("kid_sms_quarantine", null, values);
+    }
+
+    public long insertKidMmsQuarantine(String sender, String subject, long timestamp,
+                                       String reason, String contentLocation,
+                                       String transactionId, long sizeBytes, long expiryMs,
+                                       int subscriptionId) {
+        ContentValues values = new ContentValues();
+        values.put("message_type", QUARANTINE_TYPE_MMS);
+        values.put("sender", limit(sender == null ? "" : sender, 64));
+        values.put("body", "");
+        values.put("subject", limit(subject == null ? "" : subject, 500));
+        values.put("timestamp", timestamp > 0 ? timestamp : System.currentTimeMillis());
+        values.put("reason", reason == null ? "" : reason);
+        values.put("content_location",
+                limit(contentLocation == null ? "" : contentLocation, 4096));
+        values.put("transaction_id", limit(transactionId == null ? "" : transactionId, 128));
+        values.put("size_bytes", Math.max(0L, sizeBytes));
+        values.put("expiry_ms", Math.max(0L, expiryMs));
+        values.put("subscription_id", subscriptionId);
+        values.put("download_started_ms", 0L);
+        values.put("download_state", QUARANTINE_STATE_NONE);
+        values.put("download_error", "");
+        values.put("local_path", "");
+        values.put("summary", "");
+        values.put("created_at", System.currentTimeMillis());
+        return getWritableDatabase().insert("kid_sms_quarantine", null, values);
+    }
+
+    public List<KidQuarantineEntry> getKidQuarantineEntries() {
+        List<KidQuarantineEntry> result = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id, message_type, sender, body, subject, timestamp, reason, "
+                        + "content_location, transaction_id, size_bytes, expiry_ms, "
+                        + "subscription_id, download_started_ms, download_state, download_error, "
+                        + "local_path, summary, created_at "
+                        + "FROM kid_sms_quarantine ORDER BY timestamp DESC, id DESC", null);
+        try {
+            while (cursor.moveToNext()) result.add(readKidQuarantineEntry(cursor));
+        } finally {
+            cursor.close();
+        }
+        return result;
+    }
+
+    public KidQuarantineEntry getKidQuarantineEntry(long id) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id, message_type, sender, body, subject, timestamp, reason, "
+                        + "content_location, transaction_id, size_bytes, expiry_ms, "
+                        + "subscription_id, download_started_ms, download_state, download_error, "
+                        + "local_path, summary, created_at "
+                        + "FROM kid_sms_quarantine WHERE id = ?", new String[]{String.valueOf(id)});
+        try {
+            return cursor.moveToFirst() ? readKidQuarantineEntry(cursor) : null;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public int countKidQuarantineEntries() {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM kid_sms_quarantine", null);
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public boolean updateKidQuarantineDownload(long id, String state, String error,
+                                               String localPath, String summary) {
+        if (state == null) return false;
+        ContentValues values = new ContentValues();
+        values.put("download_state", state);
+        values.put("download_error", error == null ? "" : limit(error, 500));
+        values.put("download_started_ms",
+                QUARANTINE_STATE_DOWNLOADING.equals(state) ? System.currentTimeMillis() : 0L);
+        if (localPath != null) values.put("local_path", limit(localPath, 1024));
+        if (summary != null) values.put("summary", limit(summary, 2000));
+        return getWritableDatabase().update("kid_sms_quarantine", values, "id = ?",
+                new String[]{String.valueOf(id)}) > 0;
+    }
+
+    public boolean deleteKidQuarantineEntry(long id) {
+        return getWritableDatabase().delete("kid_sms_quarantine", "id = ?",
+                new String[]{String.valueOf(id)}) > 0;
+    }
+
+    private static KidQuarantineEntry readKidQuarantineEntry(Cursor cursor) {
+        return new KidQuarantineEntry(cursor.getLong(0), cursor.getString(1),
+                cursor.getString(2), cursor.getString(3), cursor.getString(4),
+                cursor.getLong(5), cursor.getString(6), cursor.getString(7),
+                cursor.getString(8), cursor.getLong(9), cursor.getLong(10),
+                cursor.getInt(11), cursor.getLong(12), cursor.getString(13),
+                cursor.getString(14), cursor.getString(15), cursor.getString(16),
+                cursor.getLong(17));
+    }
+
+    private static String limit(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
 
