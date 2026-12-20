@@ -197,7 +197,7 @@ not a substitute for the full specification.
 
 ## Default SMS/MMS role and Screen Pinning (branch `kids-home/default-sms-impl`)
 
-Implemented on API 21+ only (manifest components gated by `@bool/kids_default_sms_available`, `false` in `values/bools.xml` and `true` in `values-v21/bools.xml`; observer mode remains on API < 21). CI-verified by unit tests/assemble/lint; **not yet device-verified**.
+Implemented on API 21+ only (manifest components gated by `@bool/kids_default_sms_available`, `false` in `values/bools.xml` and `true` in `values-v21/bools.xml`; observer mode remains on API < 21). CI-verified in run [#50605548369](https://github.com/MagixNvrsk/openlauncher/actions/runs/50605548369) (unit tests/assemble/lint); **not yet device-verified**.
 
 - `util/KidsDefaultSmsRole.java` — role status/availability (`Telephony.Sms.getDefaultSmsPackage` on 21–28, `RoleManager.ROLE_SMS` on 29+) and role request intents; `isHeld` is API 19+ guarded.
 - `util/KidsSmsDeliveryPolicy.java` — pure state machine: ignore when role not held; pass-through when role held and SMS or inbound disabled; otherwise allow vs parent-only quarantine by sender policy.
