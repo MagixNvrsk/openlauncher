@@ -15,6 +15,17 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <queries>
         <intent>
@@ -78,6 +89,97 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity
+            android:name="com.benny.openlauncher.activity.KidsCallsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Звонки"
+            android:theme="@style/NormalActivity.Light" />
+        <activity
+            android:name="com.benny.openlauncher.activity.KidsSmsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Сообщения"
+            android:theme="@style/NormalActivity.Light" />
+        <activity
+            android:name="com.benny.openlauncher.activity.KidsConversationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Сообщение"
+            android:theme="@style/NormalActivity.Light" />
+        <receiver
+            android:name="com.benny.openlauncher.receivers.KidsSmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="com.benny.openlauncher.receivers.KidsSmsDeliverReceiver"
+            android:enabled="@bool/kids_default_sms_available"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_DELIVER" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="com.benny.openlauncher.receivers.KidsWapPushDeliverReceiver"
+            android:enabled="@bool/kids_default_sms_available"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="com.benny.openlauncher.receivers.KidsMmsDownloadResultReceiver"
+            android:enabled="@bool/kids_default_sms_available"
+            android:exported="false" />
+        <receiver
+            android:name="com.benny.openlauncher.receivers.KidsSmsStatusReceiver"
+            android:exported="false" />
+        <activity
+            android:name="com.benny.openlauncher.activity.KidsSendToActivity"
+            android:enabled="@bool/kids_default_sms_available"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Сообщения KidsHome"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name="com.benny.openlauncher.service.KidsRespondViaMessageService"
+            android:enabled="@bool/kids_default_sms_available"
+            android:exported="true"
+            android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.benny.openlauncher.service.KidsCallScreeningService"
+            android:enabled="@bool/kids_call_screening_available"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
         <activity
             android:name="com.benny.openlauncher.activity.AutoFinishActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
