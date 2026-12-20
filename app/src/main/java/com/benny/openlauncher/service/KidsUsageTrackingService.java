@@ -26,6 +26,7 @@ import android.provider.Settings;
 import com.benny.openlauncher.R;
 import com.benny.openlauncher.activity.KidsHomeActivity;
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsQuotaScopeResolver;
 import com.benny.openlauncher.util.KidsTimeLimitPolicy;
 
 import java.text.SimpleDateFormat;
@@ -52,7 +53,7 @@ public final class KidsUsageTrackingService extends Service {
     private long legacyLastTick;
     private long legacyRemainderMs;
     private DatabaseHelper database;
-    private String lastBlockedComponent;
+    private String lastBlockedPackage;
     private String lastKnownForegroundPackage;
     private String lastKnownForegroundClass;
 
@@ -239,33 +240,64 @@ public final class KidsUsageTrackingService extends Service {
         lastKnownForegroundPackage = foregroundPackage;
         lastKnownForegroundClass = foregroundClass;
         if (foregroundPackage == null || foregroundPackage.equals(getPackageName())) {
-            lastBlockedComponent = null;
+            lastBlockedPackage = null;
             return;
         }
-        String component = foregroundPackage + "/" + (foregroundClass == null ? "" : foregroundClass);
-        long groupId = database.getKidGroupIdForComponent(component);
-        DatabaseHelper.KidTimeLimit totalRow = database.getKidTimeLimit("total", "all");
-        DatabaseHelper.KidTimeLimit groupRow = groupId < 0 ? null : database.getKidTimeLimit("group", String.valueOf(groupId));
-        DatabaseHelper.KidTimeLimit appRow = database.getKidTimeLimit("app", component);
-        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow);
-        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow);
-        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow);
+        List<String> scopes = KidsQuotaScopeResolver.resolveApprovedComponents(
+                foregroundPackage, foregroundClass,
+                database.getKidAllowedAppComponentsForPackage(foregroundPackage));
         Calendar calendar = Calendar.getInstance();
         String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.getTime());
         int dayOfWeek = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7;
         int minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE);
         int usedTotal = database.getKidTotalUsageSeconds(day);
-        int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
-        int usedApp = database.getKidUsageSeconds(day, foregroundPackage);
-        KidsTimeLimitPolicy.Decision decision = KidsTimeLimitPolicy.evaluate(usedTotal, total, usedGroup, group, usedApp, app, dayOfWeek, minuteOfDay);
-        if (decision.allowed) { lastBlockedComponent = null; return; }
-        if (component.equals(lastBlockedComponent)) return;
-        lastBlockedComponent = component;
+        KidsTimeLimitPolicy.Decision blocking = null;
+        if (scopes.isEmpty()) {
+            blocking = evaluateMonitorScope(day, dayOfWeek, minuteOfDay,
+                    foregroundPackage, null, usedTotal);
+        } else {
+            for (String component : scopes) {
+                KidsTimeLimitPolicy.Decision decision = evaluateMonitorScope(
+                        day, dayOfWeek, minuteOfDay, foregroundPackage, component, usedTotal);
+                if (!decision.allowed) {
+                    blocking = decision;
+                    break;
+                }
+            }
+        }
+        if (blocking == null) {
+            lastBlockedPackage = null;
+            return;
+        }
+        if (foregroundPackage.equals(lastBlockedPackage)) return;
+        lastBlockedPackage = foregroundPackage;
         showQuotaAlert();
     }
 
-    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row) {
+    private KidsTimeLimitPolicy.Decision evaluateMonitorScope(
+            String day, int dayOfWeek, int minuteOfDay, String foregroundPackage,
+            String approvedComponent, int usedTotal) {
+        long groupId = approvedComponent == null ? -1L
+                : database.getKidGroupIdForComponent(approvedComponent);
+        DatabaseHelper.KidTimeLimit totalRow = database.getKidTimeLimit("total", "all");
+        DatabaseHelper.KidTimeLimit groupRow = groupId < 0 ? null : database.getKidTimeLimit("group", String.valueOf(groupId));
+        DatabaseHelper.KidTimeLimit appRow = approvedComponent == null ? null
+                : database.getKidTimeLimit("app", approvedComponent);
+        KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow,
+                database.getKidApprovedExtraMinutes(day, "total", "all"));
+        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow,
+                groupId < 0 ? 0 : database.getKidApprovedExtraMinutes(day, "group", String.valueOf(groupId)));
+        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow,
+                approvedComponent == null ? 0 : database.getKidApprovedExtraMinutes(day, "app", approvedComponent));
+        int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
+        int usedApp = database.getKidUsageSeconds(day, foregroundPackage);
+        return KidsTimeLimitPolicy.evaluate(usedTotal, total, usedGroup, group, usedApp, app, dayOfWeek, minuteOfDay);
+    }
+
+    private KidsTimeLimitPolicy.Limit toPolicyLimit(DatabaseHelper.KidTimeLimit row,
+                                                     int extraMinutes) {
         if (row == null) return null;
+        int approvedExtra = Math.max(0, extraMinutes);
         String encoded = row.scheduleJson;
         if (encoded != null && encoded.startsWith("v1|")) {
             String[] parts = encoded.split("\\|");
@@ -275,12 +307,14 @@ public final class KidsUsageTrackingService extends Service {
                     int start = Integer.parseInt(parts[2]);
                     int end = Integer.parseInt(parts[3]);
                     if (mask > 0 && mask <= 0x7f && start >= 0 && start < 1440 && end >= 0 && end < 1440)
-                        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes, start, end, mask);
+                        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId,
+                                row.dailyMinutes + approvedExtra, start, end, mask);
                 } catch (NumberFormatException ignored) { }
             }
         }
-        if (row.dailyMinutes <= 0) return null;
-        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, row.dailyMinutes);
+        int effectiveMinutes = row.dailyMinutes + approvedExtra;
+        if (effectiveMinutes <= 0) return null;
+        return new KidsTimeLimitPolicy.Limit(row.scopeType, row.scopeId, effectiveMinutes);
     }
 
     private void showQuotaAlert() {
