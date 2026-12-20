@@ -92,7 +92,8 @@ KidsHome app-group screen is introduced.
 
 - `util/AppManager.java` — PackageManager/LauncherApps discovery, app cache and update listeners.
 - `util/DatabaseHelper.java` — SQLiteOpenHelper for `home.db`.
-  - Current database version: 2.
+  - Current database version: 5. Version 2 added KidsHome tables additively, version 3 added extra-time request/grant tables, version 4 added `kid_comm_settings` and `kid_sms_messages`, and version 5 adds `kid_sms_quarantine` (`message_type`, `sender`, `body`, `subject`, `timestamp`, policy reason, MMS notification metadata, `subscription_id`, download state/timestamps, `local_path`, summary) additively while reusing the earlier tables; existing layout data is preserved.
+  - Additional KidsHome persisted state includes the parent-only default-SMS quarantine table (`kid_sms_quarantine`, never returned by child conversation queries), MMS push dedup state (`kid_mms_push_state` SharedPreferences) and Screen Pinning flags (`kid_screen_pinning` SharedPreferences).
   - Current table: `home`.
   - Columns: `time` (primary key), `type`, `label`, `x`, `y`, `data`, `page`,
     `desktop`, `state`.
@@ -182,6 +183,36 @@ not a substitute for the full specification.
 9. Keep `INTERNET` absent; check merged manifest and all product flavors during verification.
 10. Keep Java. Prefer platform APIs and avoid third-party dependencies except those proven
     necessary for API 13 compatibility. No network dependencies, ads, analytics or telemetry.
+
+## Calls/SMS and threat model (2026-12-19)
+
+- `util/KidsCommunicationPolicy.java` — pure Java number normalization (digits, last 10-digit comparison), allowlist/blocklist mode normalization and `isAllowed`; covered by `KidsCommunicationPolicyTest` (8 tests).
+- `util/KidsCommsUtils.java` — permission/telephony/SIM helpers, optional device-contact loading and contact-photo decoding (only with granted `READ_CONTACTS`; contact data stays local).
+- `activity/KidsCallsActivity.java`, `KidsSmsActivity.java`, `KidsConversationActivity.java`, `KidsCommsUi.java` — non-exported internal child screens excluded from Recents. Calls check policy before `ACTION_CALL` + `CALL_PHONE`; SMS check policy before `SmsManager` + `SEND_SMS`; conversations read local message rows by conversation key. Dial pad is off by default; blocked/unknown numbers show child-friendly dialogs; no-SIM/unavailable-telephony/missing-permission cases show messages.
+- `receivers/KidsSmsReceiver.java` — exported with `BROADCAST_SMS` permission; handles `SMS_RECEIVED` using `SmsManager`/PDU parsing with API guards, requires `RECEIVE_SMS` + `READ_SMS` and parent-enabled SMS/inbound settings, and stores only permitted senders' messages in `kid_sms_messages` (policy events in `kid_phone_log`).
+- `service/KidsCallScreeningService.java` — API 24+ `CallScreeningService` gated by `values/bools.xml` (`false`) / `values-v24/bools.xml` (`true`); fails open on errors, forwards non-incoming calls on API 29+, and disallows/rejects/skips notifications for disallowed incoming callers. Effective only on API 29+ after `ROLE_CALL_SCREENING`; API 24–28 binds only the default dialer; pre-29 incoming calls are not blocked/logged.
+- Parent-side wiring in `KidsParentActivity`: PIN-gated calls/SMS settings, allow/block list editors, device-contact import, permission explanation dialogs before each runtime request, `ROLE_CALL_SCREENING` flow, Screen Pinning guidance, first-run Usage Access/notifications warning and explicit “finish anyway”.
+- `AndroidManifest.xml` declares `READ_CONTACTS`, `CALL_PHONE`, `SEND_SMS`, `RECEIVE_SMS`, `READ_SMS` with optional telephony hardware feature (`required="false"`), plus the new activities/receiver/service; `INTERNET` remains absent. All flavor merged manifests must be checked during verification.
+- Threat-model decision and API-level limitations are authoritative in `KIDSHOME_SPEC.md` §6/§7: best-effort launcher without Device Owner/DPC; no claim of OS-wide SMS blocking, pre-29 incoming-call blocking, or blocking of other dialers/apps/notifications.
+
+## Default SMS/MMS role and Screen Pinning (branch `kids-home/default-sms-impl`)
+
+Implemented on API 21+ only (manifest components gated by `@bool/kids_default_sms_available`, `false` in `values/bools.xml` and `true` in `values-v21/bools.xml`; observer mode remains on API < 21). CI-verified in run [#50605548369](https://github.com/MagixNvrsk/openlauncher/actions/runs/50605548369) (unit tests/assemble/lint); **not yet device-verified**.
+
+- `util/KidsDefaultSmsRole.java` — role status/availability (`Telephony.Sms.getDefaultSmsPackage` on 21–28, `RoleManager.ROLE_SMS` on 29+) and role request intents; `isHeld` is API 19+ guarded.
+- `util/KidsSmsDeliveryPolicy.java` — pure state machine: ignore when role not held; pass-through when role held and SMS or inbound disabled; otherwise allow vs parent-only quarantine by sender policy.
+- `util/KidsSmsUriParser.java` — strict pure parser for untrusted `sms:`/`smsto:`/`mms:`/`mmsto:` intents (single destination, length caps, explicit MMS-unsupported result).
+- `receivers/KidsSmsDeliverReceiver.java` — `SMS_DELIVER` (`BROADCAST_SMS`, exported via API 26+ `android:exported` on the receiver, permission guarded): allowed messages saved locally (`kid_sms_messages`) and inserted additively into `Telephony.Sms` Inbox, notification with no body text; blocked messages only to `kid_sms_quarantine`; pass-through writes to provider and posts a generic notification.
+- `receivers/KidsWapPushDeliverReceiver.java` — `WAP_PUSH_DELIVER` (MMS mime type, `BROADCAST_WAP_PUSH`): defensive `KidsMmsPdu` notification parsing, duplicate/expired policy (`KidsMmsQuarantinePolicy`), allowed senders start `KidsMmsDownloader`, blocked senders store metadata in quarantine only.
+- `util/KidsMmsDownloader.java`, `receivers/KidsMmsDownloadResultReceiver.java`, `util/KidsMmsFileStore.java`, `util/KidsMmsPdu.java`, `util/KidsMmsQuarantinePolicy.java` — incoming MMS download via `SmsManager.downloadMultimediaMessage` with explicit PendingIntent and private files in `files/mms/pending` or `files/mms/quarantine` served through our FileProvider (`xml/file_paths.xml`); defensive PDU parser; role-loss checks on result; provider writes via `KidsTelephonyStore`; parent-requested quarantined download stays in quarantine and never writes the provider.
+- `util/KidsTelephonyStore.java` — additive-only `Telephony.Sms`/`Telephony.Mms` provider inserts (thread id lookup with reflection fallback on API 19–22), catches provider/permission failures and degrades safely.
+- `util/KidsSmsSender.java`, `receivers/KidsSmsStatusReceiver.java`, `util/KidsSmsNotifications.java` — outgoing SMS with explicit status PendingIntent to a non-exported receiver, generic failure notifications, local notification channel under API 21+ guard.
+- `activity/KidsSendToActivity.java` — exported `ACTION_SENDTO` (`sms`/`smsto`/`mms`/`mmsto`, no `CATEGORY_BROWSABLE`); validates URI before telephony/DB/policy/`SEND_SMS`, opens `KidsConversationActivity` with a draft and never auto-sends; MMS shows a localized unsupported message.
+- `service/KidsRespondViaMessageService.java` — `ACTION_RESPOND_VIA_MESSAGE` protected by signature permission `SEND_RESPOND_VIA_MESSAGE`; applies the same policy and `KidsSmsSender`; MMS requests rejected as unsupported.
+- `activity/KidsConversationActivity.java`, `receivers/KidsSmsReceiver.java` — existing screens/receiver updated to use `KidsSmsSender` and skip observer handling when the default role is held (avoiding duplicate ingestion).
+- Parent UI in `activity/KidsParentActivity.java`: PIN-gated default SMS panel (status, request with explanation, blocking runtime-permission warning with shortcut, disabled-SMS warning with shortcut to Android Default apps, quarantine list with delete and parent-requested MMS download, expiry/stale cleanup on resume), role re-check on resume; `android:exported`/permissions in `AndroidManifest.xml` add `RECEIVE_MMS` and `RECEIVE_WAP_PUSH`; `INTERNET` remains absent.
+- Screen Pinning baseline: `util/KidsScreenPinning.java` (prefs state, API 21+ `startLockTask` support checks, API 23+ `getLockTaskModeState`, API 21–22 `isInLockTaskMode`, explicit auto-pin option, parent-unlock/pin-request flags), `util/KidsParentPin.java` (same salted SHA-256 PIN prefs and 5-attempt/30s lockout as `KidsParentActivity`), `activity/KidsHomeActivity.java` (PIN-confirmed unpin dialog, detection of system unpin on resume/focus without crash or re-pin loop), `activity/KidsParentActivity.java` (environment-restriction section with state, secure-lock-screen status, guidance, settings shortcut and pin action).
+- Unit tests: `KidsMmsPduTest` (13), `KidsSmsUriParserTest` (14), `KidsSmsDeliveryPolicyTest` (8), `KidsMmsQuarantinePolicyTest` (6) — 41 new tests; total 75 across 8 test classes. Local lint baseline: 33 pre-existing errors/139 warnings (`abortOnError false`), none in the new default-SMS/Screen-Pinning files. Device verification on API 21/24/29/34/35 and an OEM build remains open (see `ROADMAP.md`).
 
 ## Key resource locations
 

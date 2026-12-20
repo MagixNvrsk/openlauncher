@@ -1,7 +1,9 @@
 package com.benny.openlauncher.activity;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.NotificationManager;
+import android.app.role.RoleManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -34,6 +36,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsCommsUtils;
+import com.benny.openlauncher.util.KidsCommunicationPolicy;
+import com.benny.openlauncher.util.KidsDefaultSmsRole;
+import com.benny.openlauncher.util.KidsMmsDownloader;
+import com.benny.openlauncher.util.KidsMmsFileStore;
+import com.benny.openlauncher.util.KidsMmsQuarantinePolicy;
+import com.benny.openlauncher.util.KidsScreenPinning;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
 import android.os.Build;
 
@@ -56,6 +65,13 @@ public final class KidsParentActivity extends Activity {
     private static final String KEY_HASH = "pin_hash";
     private static final String KEY_FIRST_RUN_SETUP_COMPLETE = "first_run_setup_complete";
     private static final int WALLPAPER_PICK_REQUEST = 4301;
+    private static final int REQUEST_CALL_PERMISSION = 4302;
+    private static final int REQUEST_SMS_PERMISSION = 4303;
+    private static final int REQUEST_SMS_INBOUND_PERMISSION = 4304;
+    private static final int REQUEST_CONTACTS_PERMISSION = 4305;
+    private static final int REQUEST_SCREENING_ROLE = 4306;
+    private static final int REQUEST_DEFAULT_SMS_ROLE = 4307;
+    private static final int REQUEST_DEFAULT_SMS_PERMISSIONS = 4308;
     private static final String KEY_CUSTOM_WALLPAPER = "custom_wallpaper";
     private static final String WALLPAPER_FILE = "kid-home-wallpaper.jpg";
     private static final long MAX_WALLPAPER_BYTES = 20L * 1024L * 1024L;
@@ -71,6 +87,15 @@ public final class KidsParentActivity extends Activity {
     private long selectedGroupId = -1;
     private int failedAttempts;
     private long lockUntil;
+    private String pendingContactRule;
+    private boolean parentAuthenticated;
+    private boolean lastDefaultSmsHeld;
+    private boolean skipNextResumeWarning;
+    private String lastDefaultSmsWarningKey = "";
+    private LinearLayout smsStatusPanel;
+    private TextView smsStatusText;
+    private Button smsStatusPrimaryButton;
+    private Button smsStatusSecondaryButton;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -88,9 +113,242 @@ public final class KidsParentActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (!parentAuthenticated || database == null) return;
+        reconcileStaleQuarantineDownloads();
+        if (skipNextResumeWarning) {
+            skipNextResumeWarning = false;
+            syncDefaultSmsState(false);
+        } else {
+            syncDefaultSmsState(true);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (database != null) database.close();
         super.onDestroy();
+    }
+
+    /**
+     * Re-checks the default SMS role on every parent resume and refreshes the status panel.
+     * Shows a blocking warning when required runtime permissions are missing, a pass-through
+     * warning while the role is held with SMS/inbound disabled, and a notice when the role was
+     * lost in Android Settings.
+     */
+    private void syncDefaultSmsState(boolean showWarnings) {
+        if (database == null || !parentAuthenticated) return;
+        boolean supported = KidsDefaultSmsRole.isSupported(this);
+        boolean held = supported && KidsDefaultSmsRole.isHeld(this);
+        boolean missingPermissions = held && !KidsDefaultSmsRole.hasAllRequiredPermissions(this);
+        boolean sms = database.isKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, false);
+        boolean inbound = database.isKidCommEnabled(
+                DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+        boolean passThrough = held && (!sms || !inbound);
+        boolean roleLost = lastDefaultSmsHeld && !held;
+        lastDefaultSmsHeld = held;
+        refreshDefaultSmsStatusPanel(supported, held, missingPermissions, passThrough,
+                sms, inbound);
+
+        if (!showWarnings || !supported) return;
+        if (missingPermissions) {
+            String key = "missing_permissions";
+            if (!key.equals(lastDefaultSmsWarningKey)) {
+                lastDefaultSmsWarningKey = key;
+                showMissingSmsPermissionsWarning();
+            }
+            return;
+        }
+        if (passThrough) {
+            String key = "pass_through:" + sms + ":" + inbound;
+            if (!key.equals(lastDefaultSmsWarningKey)) {
+                lastDefaultSmsWarningKey = key;
+                showPassThroughWarning(sms, inbound);
+            }
+            return;
+        }
+        if (roleLost) {
+            String key = "role_lost";
+            if (!key.equals(lastDefaultSmsWarningKey)) {
+                lastDefaultSmsWarningKey = key;
+                showRoleLostNotice();
+            }
+            return;
+        }
+        lastDefaultSmsWarningKey = "";
+    }
+
+    private void refreshDefaultSmsStatusPanel(boolean supported, boolean held,
+                                               boolean missingPermissions, boolean passThrough,
+                                               boolean sms, boolean inbound) {
+        if (smsStatusPanel == null || smsStatusText == null
+                || smsStatusPrimaryButton == null || smsStatusSecondaryButton == null) {
+            return;
+        }
+        if (!supported) {
+            smsStatusPanel.setVisibility(View.GONE);
+            return;
+        }
+        smsStatusPanel.setVisibility(View.VISIBLE);
+        if (held && missingPermissions) {
+            smsStatusPanel.setBackgroundColor(0xffffe3e3);
+            smsStatusText.setText("Не хватает разрешений для SMS/MMS. Пока они не выданы, "
+                    + "входящие SMS и MMS могут не приниматься и не сохраняться.");
+            smsStatusPrimaryButton.setVisibility(View.VISIBLE);
+            smsStatusPrimaryButton.setText("Выдать разрешения");
+            smsStatusPrimaryButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    showDefaultSmsPermissionExplanation();
+                }
+            });
+            smsStatusSecondaryButton.setVisibility(View.VISIBLE);
+            smsStatusSecondaryButton.setText("Настройки Android");
+            smsStatusSecondaryButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    KidsDefaultSmsRole.openDefaultSmsSettings(KidsParentActivity.this);
+                }
+            });
+        } else if (held && passThrough) {
+            smsStatusPanel.setBackgroundColor(0xfffff1c9);
+            String what = !sms && !inbound ? "SMS и входящие SMS выключены"
+                    : (!sms ? "SMS выключены" : "входящие SMS выключены");
+            smsStatusText.setText("Роль SMS/MMS по умолчанию удерживается, но " + what
+                    + ": все входящие SMS и MMS передаются в системное приложение без "
+                    + "фильтрации и карантина.");
+            smsStatusPrimaryButton.setVisibility(View.VISIBLE);
+            smsStatusPrimaryButton.setText("Настройки Android");
+            smsStatusPrimaryButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    KidsDefaultSmsRole.openDefaultSmsSettings(KidsParentActivity.this);
+                }
+            });
+            smsStatusSecondaryButton.setVisibility(View.VISIBLE);
+            smsStatusSecondaryButton.setText("Звонки и SMS");
+            smsStatusSecondaryButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) { showCommunicationSettings(); }
+            });
+        } else if (held) {
+            smsStatusPanel.setBackgroundColor(0xffe4edff);
+            smsStatusText.setText("Роль SMS/MMS по умолчанию: KidsHome. Разрешения выданы, "
+                    + "фильтрация и карантин активны.");
+            smsStatusPrimaryButton.setVisibility(View.VISIBLE);
+            smsStatusPrimaryButton.setText("Роль и разрешения");
+            smsStatusPrimaryButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) { showDefaultSmsRoleInfo(); }
+            });
+            smsStatusSecondaryButton.setVisibility(View.GONE);
+        } else {
+            smsStatusPanel.setBackgroundColor(0xffeef1f7);
+            smsStatusText.setText("Роль SMS/MMS по умолчанию не выдана: KidsHome работает в "
+                    + "режиме наблюдателя и не фильтрует входящие SMS/MMS.");
+            smsStatusPrimaryButton.setVisibility(View.VISIBLE);
+            smsStatusPrimaryButton.setText("Подробнее");
+            smsStatusPrimaryButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) { showDefaultSmsRoleInfo(); }
+            });
+            smsStatusSecondaryButton.setVisibility(View.GONE);
+        }
+    }
+
+    private void showMissingSmsPermissionsWarning() {
+        if (isFinishing()) return;
+        List<String> missing = KidsDefaultSmsRole.missingPermissions(this);
+        StringBuilder names = new StringBuilder();
+        for (String permission : missing) {
+            if (names.length() > 0) names.append(", ");
+            names.append(KidsDefaultSmsRole.permissionDisplayName(permission));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Не хватает разрешений для SMS/MMS")
+                .setMessage("KidsHome назначен приложением SMS/MMS по умолчанию, но не получил "
+                        + "обязательные разрешения: " + names + ".\n\n"
+                        + "Пока разрешения не выданы, входящие SMS и MMS могут не приниматься, "
+                        + "а сообщения — не сохраняться. Выдайте разрешения или смените "
+                        + "приложение SMS/MMS в настройках Android.")
+                .setCancelable(false)
+                .setPositiveButton("Выдать разрешения", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showDefaultSmsPermissionExplanation();
+                    }
+                })
+                .setNeutralButton("Настройки Android", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        KidsDefaultSmsRole.openDefaultSmsSettings(KidsParentActivity.this);
+                    }
+                })
+                .setNegativeButton("Позже", null)
+                .show();
+    }
+
+    private void showPassThroughWarning(boolean sms, boolean inbound) {
+        if (isFinishing()) return;
+        String what = !sms && !inbound ? "SMS и входящие SMS выключены"
+                : (!sms ? "SMS выключены" : "входящие SMS выключены");
+        new AlertDialog.Builder(this)
+                .setTitle("SMS отключены при роли по умолчанию")
+                .setMessage("KidsHome остаётся приложением SMS/MMS по умолчанию, но " + what
+                        + ".\n\nЧтобы сообщения не терялись, KidsHome временно передаёт все "
+                        + "входящие SMS и MMS в системное хранилище и показывает базовые "
+                        + "уведомления без фильтрации и карантина.\n\nВключите SMS и входящие "
+                        + "SMS в разделе «Звонки и SMS» или выберите другое приложение "
+                        + "SMS/MMS в настройках Android.")
+                .setCancelable(false)
+                .setPositiveButton("Настройки Android", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        KidsDefaultSmsRole.openDefaultSmsSettings(KidsParentActivity.this);
+                    }
+                })
+                .setNeutralButton("Звонки и SMS", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showCommunicationSettings();
+                    }
+                })
+                .setNegativeButton("Позже", null)
+                .show();
+    }
+
+    private void showRoleLostNotice() {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Роль SMS/MMS потеряна")
+                .setMessage("KidsHome больше не является приложением SMS/MMS по умолчанию. "
+                        + "Приём и фильтрация SMS/MMS остановлены, запись в системное "
+                        + "хранилище не выполняется, уведомления не создаются.\n\nСохранённые "
+                        + "переписки, карантин и настройки остались на месте. Назначить "
+                        + "KidsHome снова можно в настройках Android.")
+                .setCancelable(false)
+                .setPositiveButton("Настройки Android", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        KidsDefaultSmsRole.openDefaultSmsSettings(KidsParentActivity.this);
+                    }
+                })
+                .setNegativeButton("Понятно", null)
+                .show();
+    }
+
+    private void reconcileStaleQuarantineDownloads() {
+        if (database == null) return;
+        try {
+            long now = System.currentTimeMillis();
+            List<DatabaseHelper.KidQuarantineEntry> entries =
+                    database.getKidQuarantineEntries();
+            for (DatabaseHelper.KidQuarantineEntry entry : entries) {
+                if (entry == null) continue;
+                if (!KidsMmsQuarantinePolicy.isStaleDownload(entry.downloadState,
+                        entry.downloadStartedMs, now,
+                        KidsMmsQuarantinePolicy.DOWNLOAD_TIMEOUT_MS)) {
+                    continue;
+                }
+                database.updateKidQuarantineDownload(entry.id,
+                        DatabaseHelper.QUARANTINE_STATE_FAILED,
+                        "Загрузка MMS не завершилась за отведённое время. Попробуйте ещё раз.",
+                        "", "");
+                KidsMmsFileStore.deletePrivateFile(KidsParentActivity.this,
+                        KidsMmsFileStore.quarantineFile(KidsParentActivity.this, entry.id)
+                                .getAbsolutePath());
+            }
+        } catch (RuntimeException ignored) { }
     }
 
     private boolean hasPin() {
@@ -237,11 +495,25 @@ public final class KidsParentActivity extends Activity {
 
     private void savePin(String pin) {
         byte[] salt = new byte[16];
-        new SecureRandom().nextBytes(salt);
+        fillSecureRandom(salt);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString(KEY_SALT, toHex(salt))
                 .putString(KEY_HASH, hash(pin, salt))
                 .apply();
+    }
+
+    /** Uses the documented Android workaround for SecureRandom on Android 4.3 and older. */
+    @android.annotation.SuppressLint("TrulyRandom")
+    private static void fillSecureRandom(byte[] out) {
+        if (out == null || out.length == 0) return;
+        try {
+            SecureRandom random = SecureRandom.getInstance("SHA1PRNG");
+            byte[] seed = random.generateSeed(16);
+            random.setSeed(seed);
+            random.nextBytes(out);
+        } catch (Exception error) {
+            throw new IllegalStateException("SecureRandom is unavailable", error);
+        }
     }
 
     private boolean matchesPin(String pin) {
@@ -296,6 +568,28 @@ public final class KidsParentActivity extends Activity {
         heading.setPadding(0, 0, 0, dp(12));
         root.addView(heading);
 
+        smsStatusPanel = new LinearLayout(this);
+        smsStatusPanel.setOrientation(LinearLayout.VERTICAL);
+        smsStatusPanel.setPadding(dp(12), dp(10), dp(12), dp(10));
+        smsStatusPanel.setVisibility(View.GONE);
+        smsStatusText = new TextView(this);
+        smsStatusText.setTextSize(15);
+        smsStatusText.setTextColor(0xff35445f);
+        smsStatusPanel.addView(smsStatusText);
+        LinearLayout smsStatusButtons = new LinearLayout(this);
+        smsStatusButtons.setOrientation(LinearLayout.HORIZONTAL);
+        smsStatusPrimaryButton = new Button(this);
+        smsStatusPrimaryButton.setTextSize(13);
+        smsStatusSecondaryButton = new Button(this);
+        smsStatusSecondaryButton.setTextSize(13);
+        smsStatusButtons.addView(smsStatusPrimaryButton,
+                new LinearLayout.LayoutParams(0, dp(44), 1));
+        smsStatusButtons.addView(smsStatusSecondaryButton,
+                new LinearLayout.LayoutParams(0, dp(44), 1));
+        smsStatusPanel.addView(smsStatusButtons);
+        root.addView(smsStatusPanel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         SharedPreferences parentPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!parentPrefs.getBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, true)) {
             LinearLayout setupPanel = new LinearLayout(this);
@@ -315,13 +609,18 @@ public final class KidsParentActivity extends Activity {
             String usageStatus = Build.VERSION.SDK_INT >= 21
                     ? (KidsUsageTrackingService.hasUsageAccess(this) ? "разрешён" : "ещё не разрешён")
                     : "совместимый режим Android";
+            String notificationsStatus = areNotificationsEnabled() ? "включены" : "выключены";
             TextView setupSummary = new TextView(this);
             setupSummary.setText("1. PIN родителя создан.\n"
                     + "2. Групп приложений: " + groupNames.size() + ". Разрешённых приложений: "
                     + approvedCount + ". Выберите их ниже и нажмите «Сохранить разрешения».\n"
-                    + "3. Учёт времени: " + usageStatus + ".\n"
-                    + "4. Разрешённых контактов: " + contactsCount
-                    + " (необязательно; список настраивается ниже).\n"
+                    + "3. Для ограничений времени включите доступ к статистике использования "
+                    + "(сейчас: " + usageStatus + ") и уведомления (сейчас: " + notificationsStatus
+                    + "). На Android 10+ уведомление возвращает ребёнка на главный экран после лимита.\n"
+                    + "4. Контакты и связь: разрешённых контактов " + contactsCount
+                    + ", звонки " + (database.isKidCommEnabled(DatabaseHelper.COMM_CALLS_ENABLED, false) ? "включены" : "выключены")
+                    + ", SMS " + (database.isKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, false) ? "включены" : "выключены")
+                    + " (необязательно; настраивается в разделе «Звонки и SMS»).\n"
                     + "5. Выберите оформление и при необходимости задайте ограничения времени. "
                     + "Все параметры можно изменить позднее.");
             setupSummary.setTextSize(14);
@@ -353,14 +652,7 @@ public final class KidsParentActivity extends Activity {
             setupPanel.addView(finishSetup, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
             finishSetup.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, true).apply();
-                    Toast.makeText(KidsParentActivity.this,
-                            "Первичная настройка завершена. Параметры можно менять в любое время.",
-                            Toast.LENGTH_LONG).show();
-                    showParentSettings();
-                }
+                @Override public void onClick(View view) { tryFinishSetup(); }
             });
             root.addView(setupPanel, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -477,6 +769,24 @@ public final class KidsParentActivity extends Activity {
             @Override public void onClick(View view) { showContactManager(); }
         });
 
+        Button communications = new Button(this);
+        communications.setText("Звонки и SMS");
+        communications.setTextSize(15);
+        root.addView(communications, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        communications.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showCommunicationSettings(); }
+        });
+
+        Button security = new Button(this);
+        security.setText("Безопасность и закрепление экрана");
+        security.setTextSize(15);
+        root.addView(security, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        security.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showSecurityGuidance(); }
+        });
+
         Button changePin = new Button(this);
         changePin.setText("Изменить родительский PIN");
         changePin.setTextSize(15);
@@ -540,6 +850,70 @@ public final class KidsParentActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { }
         });
         groupSpinner.setSelection(0);
+        parentAuthenticated = true;
+        syncDefaultSmsState(true);
+    }
+
+    // ---- First-run setup requirements (Usage Access + notifications) ----
+
+    private void tryFinishSetup() {
+        if (Build.VERSION.SDK_INT >= 21
+                && !KidsUsageTrackingService.hasUsageAccess(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Нужен доступ к статистике")
+                    .setMessage("Без доступа к статистике использования ограничения времени "
+                            + "не смогут работать. Разрешите KidsHome доступ к статистике "
+                            + "использования приложений.")
+                    .setPositiveButton("Открыть настройки", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            KidsUsageTrackingService.openUsageAccessSettings(
+                                    KidsParentActivity.this);
+                        }
+                    })
+                    .setNeutralButton("Завершить всё равно", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            checkNotificationsBeforeFinish();
+                        }
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        checkNotificationsBeforeFinish();
+    }
+
+    private void checkNotificationsBeforeFinish() {
+        if (!areNotificationsEnabled()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Уведомления выключены")
+                    .setMessage("Для ограничений времени на Android 10+ KidsHome показывает "
+                            + "уведомление, нажатие на которое возвращает ребёнка на главный "
+                            + "экран после исчерпания лимита. Без уведомлений этот возврат "
+                            + "не сработает. Включите уведомления для KidsHome.")
+                    .setPositiveButton("Открыть настройки", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            openNotificationSettings();
+                        }
+                    })
+                    .setNeutralButton("Завершить всё равно", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            completeFirstRunSetup();
+                        }
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        completeFirstRunSetup();
+    }
+
+    private void completeFirstRunSetup() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_FIRST_RUN_SETUP_COMPLETE, true).apply();
+        Toast.makeText(KidsParentActivity.this,
+                "Первичная настройка завершена. Параметры можно менять в любое время.",
+                Toast.LENGTH_LONG).show();
+        showParentSettings();
     }
 
     /** Opens the daily quota editor for the whole device, current group or one app. */
@@ -1104,6 +1478,40 @@ public final class KidsParentActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_DEFAULT_SMS_ROLE) {
+            skipNextResumeWarning = true;
+            lastDefaultSmsWarningKey = "";
+            boolean held = KidsDefaultSmsRole.isHeld(this);
+            syncDefaultSmsState(false);
+            if (held) {
+                Toast.makeText(this,
+                        "KidsHome назначен приложением SMS/MMS по умолчанию.",
+                        Toast.LENGTH_LONG).show();
+                if (!KidsDefaultSmsRole.missingPermissions(this).isEmpty()) {
+                    showDefaultSmsPermissionExplanation();
+                } else {
+                    showDefaultSmsRoleInfo();
+                }
+            } else {
+                Toast.makeText(this,
+                        "Роль приложения SMS по умолчанию не выдана. Сообщения не фильтруются.",
+                        Toast.LENGTH_LONG).show();
+                showDefaultSmsRoleInfo();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_SCREENING_ROLE) {
+            boolean held = false;
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+                held = roles != null && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
+            }
+            Toast.makeText(this, held
+                            ? "KidsHome назначен приложением фильтрации звонков."
+                            : "Роль фильтрации звонков не выдана. Входящие звонки не блокируются.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode != WALLPAPER_PICK_REQUEST || resultCode != RESULT_OK
                 || data == null || data.getData() == null) return;
         Uri source = data.getData();
@@ -1161,18 +1569,911 @@ public final class KidsParentActivity extends Activity {
         }
     }
 
-    /** Parent-only local allowlist editor. No address-book permission is requested. */
+    // ---- Parental call/SMS configuration ----
+
+    private void showCommunicationSettings() {
+        final boolean calls = database.isKidCommEnabled(DatabaseHelper.COMM_CALLS_ENABLED, false);
+        final boolean sms = database.isKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, false);
+        final boolean inbound = database.isKidCommEnabled(DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+        final boolean dialpad = database.isKidCommEnabled(DatabaseHelper.COMM_DIALPAD_ENABLED, false);
+        final int mode = database.getKidContactMode();
+        final boolean defaultSmsHeld = KidsDefaultSmsRole.isHeld(this);
+        final int quarantineCount = database.countKidQuarantineEntries();
+        final String[] items = {
+                "Звонки: " + (calls ? "включены" : "выключены"),
+                "SMS: " + (sms ? "включены" : "выключены"),
+                "Входящие SMS: " + (inbound ? "включены" : "выключены"),
+                "Набор номера: " + (dialpad ? "разрешён" : "отключён"),
+                "Режим: " + (mode == KidsCommunicationPolicy.MODE_ALLOWLIST
+                        ? "только разрешённые" : "все, кроме запрещённых"),
+                "Разрешённые контакты",
+                "Запрещённые контакты",
+                "Входящие звонки (CallScreeningService)",
+                "Роль SMS/MMS по умолчанию: " + (defaultSmsHeld ? "KidsHome" : "не выдана"),
+                "Карантин SMS/MMS" + (quarantineCount > 0 ? " (" + quarantineCount + ")" : "")
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Звонки и SMS")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            if (calls) {
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_CALLS_ENABLED, false);
+                                showCommunicationSettings();
+                            } else {
+                                showPermissionExplanation("Разрешение на звонки",
+                                        "KidsHome будет звонить только на разрешённые вами номера "
+                                                + "через системный вызов ACTION_CALL. Для этого нужно "
+                                                + "разрешение «Телефон» (CALL_PHONE). Остальные звонки "
+                                                + "внутри KidsHome блокируются, но лаунчер не может "
+                                                + "запретить другие приложения-звонки.",
+                                        REQUEST_CALL_PERMISSION,
+                                        new String[]{Manifest.permission.CALL_PHONE});
+                            }
+                        } else if (which == 1) {
+                            if (sms) {
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_SMS_ENABLED, false);
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+                                showCommunicationSettings();
+                            } else {
+                                showPermissionExplanation("Разрешение на SMS",
+                                        "KidsHome будет отправлять SMS только разрешённым номерам "
+                                                + "через SmsManager. Для этого нужно разрешение "
+                                                + "«SMS» (SEND_SMS). Сообщения хранятся только на "
+                                                + "устройстве.",
+                                        REQUEST_SMS_PERMISSION,
+                                        new String[]{Manifest.permission.SEND_SMS});
+                            }
+                        } else if (which == 2) {
+                            if (inbound) {
+                                database.setKidCommEnabled(
+                                        DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+                                showCommunicationSettings();
+                            } else if (!sms) {
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Сначала включите SMS.", Toast.LENGTH_SHORT).show();
+                            } else {
+                                showPermissionExplanation("Входящие SMS",
+                                        "Чтобы показывать входящие сообщения только от разрешённых "
+                                                + "контактов, KidsHome нужно разрешение на приём и "
+                                                + "чтение SMS (RECEIVE_SMS и READ_SMS). Сообщения "
+                                                + "от других номеров не сохраняются и не показываются "
+                                                + "ребёнку.",
+                                        REQUEST_SMS_INBOUND_PERMISSION,
+                                        new String[]{Manifest.permission.RECEIVE_SMS,
+                                                Manifest.permission.READ_SMS});
+                            }
+                        } else if (which == 3) {
+                            database.setKidCommEnabled(DatabaseHelper.COMM_DIALPAD_ENABLED,
+                                    !dialpad);
+                            showCommunicationSettings();
+                        } else if (which == 4) {
+                            database.setKidContactMode(
+                                    mode == KidsCommunicationPolicy.MODE_ALLOWLIST
+                                            ? KidsCommunicationPolicy.MODE_BLOCKLIST
+                                            : KidsCommunicationPolicy.MODE_ALLOWLIST);
+                            showCommunicationSettings();
+                        } else if (which == 5) {
+                            showContactRuleManager("allow");
+                        } else if (which == 6) {
+                            showContactRuleManager("block");
+                        } else if (which == 7) {
+                            showCallScreeningInfo();
+                        } else if (which == 8) {
+                            showDefaultSmsRoleInfo();
+                        } else if (which == 9) {
+                            showQuarantine();
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+        syncDefaultSmsState(false);
+    }
+
+    private void showPermissionExplanation(final String title, final String explanation,
+                                           final int requestCode, final String[] permissions) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(explanation)
+                .setPositiveButton("Разрешить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (Build.VERSION.SDK_INT >= 23
+                                && !allPermissionsGranted(permissions)) {
+                            requestPermissions(permissions, requestCode);
+                        } else {
+                            applyPermissionResult(requestCode,
+                                    allPermissionsGranted(permissions));
+                        }
+                    }
+                })
+                .setNegativeButton("Отмена", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (requestCode == REQUEST_CONTACTS_PERMISSION) {
+                            String ruleType = pendingContactRule == null
+                                    ? "allow" : pendingContactRule;
+                            pendingContactRule = null;
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Без доступа к контактам можно добавлять номера вручную.",
+                                    Toast.LENGTH_LONG).show();
+                            showContactRuleManager(ruleType);
+                        } else {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Функция остаётся отключённой.", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private boolean allPermissionsGranted(String[] permissions) {
+        if (permissions == null) return false;
+        for (String permission : permissions) {
+            if (!KidsCommsUtils.hasPermission(this, permission)) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean granted = grantResults != null && grantResults.length > 0;
+        if (granted) {
+            for (int result : grantResults) {
+                if (result != PackageManager.PERMISSION_GRANTED) {
+                    granted = false;
+                    break;
+                }
+            }
+        }
+        applyPermissionResult(requestCode, granted);
+    }
+
+    private void applyPermissionResult(int requestCode, boolean granted) {
+        if (requestCode == REQUEST_CALL_PERMISSION) {
+            database.setKidCommEnabled(DatabaseHelper.COMM_CALLS_ENABLED, granted);
+            Toast.makeText(this, granted
+                            ? "Звонки включены. Добавьте разрешённые контакты."
+                            : "Без разрешения «Телефон» звонки остаются отключены.",
+                    Toast.LENGTH_LONG).show();
+            showCommunicationSettings();
+        } else if (requestCode == REQUEST_SMS_PERMISSION) {
+            database.setKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, granted);
+            if (!granted) {
+                database.setKidCommEnabled(
+                        DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+            }
+            Toast.makeText(this, granted
+                            ? "SMS включены. Добавьте разрешённые контакты."
+                            : "Без разрешения «SMS» отправка сообщений остаётся отключена.",
+                    Toast.LENGTH_LONG).show();
+            showCommunicationSettings();
+        } else if (requestCode == REQUEST_SMS_INBOUND_PERMISSION) {
+            boolean smsEnabled = database.isKidCommEnabled(
+                    DatabaseHelper.COMM_SMS_ENABLED, false);
+            boolean enabled = granted && smsEnabled;
+            database.setKidCommEnabled(DatabaseHelper.COMM_SMS_INBOUND_ENABLED, enabled);
+            Toast.makeText(this, enabled
+                            ? "Входящие SMS включены для разрешённых контактов."
+                            : (granted
+                                ? "Сначала включите SMS, затем входящие сообщения."
+                                : "Без разрешения на SMS входящие сообщения не сохраняются."),
+                    Toast.LENGTH_LONG).show();
+            showCommunicationSettings();
+        } else if (requestCode == REQUEST_CONTACTS_PERMISSION) {
+            String ruleType = pendingContactRule == null ? "allow" : pendingContactRule;
+            pendingContactRule = null;
+            if (granted) {
+                showDeviceContactPicker(ruleType);
+            } else {
+                Toast.makeText(this,
+                        "Без доступа к контактам можно добавлять номера вручную.",
+                        Toast.LENGTH_LONG).show();
+                showContactRuleManager(ruleType);
+            }
+        } else if (requestCode == REQUEST_DEFAULT_SMS_PERMISSIONS) {
+            skipNextResumeWarning = true;
+            lastDefaultSmsWarningKey = "";
+            syncDefaultSmsState(false);
+            List<String> missing = KidsDefaultSmsRole.missingPermissions(this);
+            if (missing.isEmpty()) {
+                Toast.makeText(this,
+                        "Разрешения для SMS и MMS выданы.",
+                        Toast.LENGTH_LONG).show();
+            } else {
+                StringBuilder names = new StringBuilder();
+                for (String permission : missing) {
+                    if (names.length() > 0) names.append(", ");
+                    names.append(KidsDefaultSmsRole.permissionDisplayName(permission));
+                }
+                Toast.makeText(this,
+                        "Не выданы разрешения: " + names + ". Сообщения не будут приниматься.",
+                        Toast.LENGTH_LONG).show();
+            }
+            showDefaultSmsRoleInfo();
+        }
+    }
+
+    private void showCallScreeningInfo() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Входящие звонки (CallScreeningService)")
+                .setNegativeButton("Закрыть", null);
+        if (Build.VERSION.SDK_INT < 24) {
+            builder.setMessage("На Android 4.2–6.0 (API 17–23) CallScreeningService недоступен: "
+                    + "входящие звонки с запрещённых номеров не блокируются системой. "
+                    + "Внутренние экраны KidsHome и ограничения исходящих звонков/SMS "
+                    + "при этом работают.")
+                    .setPositiveButton("Понятно", null);
+        } else if (Build.VERSION.SDK_INT < 29) {
+            builder.setMessage("На Android 7.0–9 (API 24–28) CallScreeningService может "
+                    + "использовать только приложение-телефон по умолчанию; сторонний "
+                    + "лаунчер не может быть выбран фильтром входящих звонков. Входящие "
+                    + "звонки с запрещённых номеров на этих версиях не блокируются. "
+                    + "Фильтрация входящих доступна на Android 10+ после выдачи роли "
+                    + "«фильтрация звонков».")
+                    .setPositiveButton("Понятно", null);
+        } else {
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            boolean available = roles != null
+                    && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING);
+            boolean held = available && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
+            String status = held ? "Сейчас KidsHome назначен приложением фильтрации звонков."
+                    : (available ? "Роль фильтрации звонков пока не выдана."
+                    : "На этом устройстве роль фильтрации звонков недоступна.");
+            builder.setMessage(status + "\n\nКогда роль выдана, KidsHome отклоняет и скрывает "
+                            + "входящие с номерами, запрещёнными текущим режимом "
+                            + "(«только разрешённые» или «все, кроме запрещённых»). "
+                            + "Экстренные вызовы и входящие на устройстве без роли не контролируются.")
+                    .setPositiveButton(held ? "Открыть настройки" : "Настроить",
+                            new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface dialog, int which) {
+                                    requestCallScreeningRole();
+                                }
+                            });
+        }
+        builder.show();
+    }
+
+    private void requestCallScreeningRole() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                if (roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                    openCallScreeningSettings();
+                    return;
+                }
+                try {
+                    startActivityForResult(
+                            roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING),
+                            REQUEST_SCREENING_ROLE);
+                    return;
+                } catch (RuntimeException ignored) { }
+            }
+        }
+        openCallScreeningSettings();
+    }
+
+    private void openCallScreeningSettings() {
+        Intent intent = null;
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                intent = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+            } catch (RuntimeException ignored) { }
+        }
+        try {
+            if (intent == null) {
+                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.fromParts("package", getPackageName(), null));
+            }
+            startActivity(intent);
+        } catch (RuntimeException error) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.fromParts("package", getPackageName(), null));
+                startActivity(fallback);
+            } catch (RuntimeException ignored) {
+                Toast.makeText(this, "Не удалось открыть настройки фильтрации звонков.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    // ---- Default SMS/MMS role, quarantine and Screen Pinning (API 21+) ----
+
+    private void showDefaultSmsRoleInfo() {
+        if (!KidsDefaultSmsRole.isSupported(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Роль SMS/MMS по умолчанию")
+                    .setMessage("На этом устройстве роль приложения SMS/MMS по умолчанию "
+                            + "недоступна (нужны Android 5.0+ и поддержка телефонии).\n\n"
+                            + "KidsHome работает в режиме наблюдателя: он может сохранять "
+                            + "входящие SMS от разрешённых контактов, но не может блокировать "
+                            + "или скрывать сообщения от других отправителей. Входящие MMS "
+                            + "в этом режиме не фильтруются.")
+                    .setPositiveButton("Понятно", null)
+                    .show();
+            return;
+        }
+        final boolean held = KidsDefaultSmsRole.isHeld(this);
+        final boolean available = KidsDefaultSmsRole.isRoleAvailable(this);
+        final boolean sms = database.isKidCommEnabled(DatabaseHelper.COMM_SMS_ENABLED, false);
+        final boolean inbound = database.isKidCommEnabled(
+                DatabaseHelper.COMM_SMS_INBOUND_ENABLED, false);
+        final List<String> missing = KidsDefaultSmsRole.missingPermissions(this);
+        StringBuilder message = new StringBuilder();
+        message.append("Роль приложения SMS/MMS по умолчанию (Android 5.0+, API 21+) позволяет "
+                + "KidsHome принимать входящие SMS и MMS вместо системного приложения:")
+                .append("\n• сообщения от разрешённых контактов сохраняются в переписке KidsHome;")
+                .append("\n• SMS/MMS от запрещённых отправителей не записываются в системное "
+                        + "хранилище и не показываются ребёнку, а сохраняются в карантине для "
+                        + "родителя (для MMS — только метаданные, вложение скачивается по "
+                        + "вашему запросу);")
+                .append("\n• если SMS или входящие SMS выключены, но роль остаётся у KidsHome, "
+                        + "все входящие SMS и MMS передаются в системное хранилище без фильтрации.")
+                .append("\n\nИсходящие MMS не поддерживаются. Без этой роли KidsHome остаётся "
+                        + "наблюдателем: SMS_RECEIVED не закрывает доступ к сообщениям другим "
+                        + "приложениям, а входящие MMS не обрабатываются.")
+                .append("\n\nСтатус роли: ").append(held ? "выдана KidsHome"
+                        : (available ? "не выдана" : "недоступна на устройстве"))
+                .append("\nSMS: ").append(sms ? "включены" : "выключены")
+                .append(", входящие SMS: ").append(inbound ? "включены" : "выключены");
+        if (held && (!sms || !inbound)) {
+            message.append("\nВнимание: роль удерживается при выключенных SMS/входящих — "
+                    + "сейчас действует pass-through без фильтрации.");
+        }
+        if (missing.isEmpty()) {
+            message.append("\nРазрешения: все необходимые выданы.");
+        } else {
+            message.append("\nНе хватает разрешений: ");
+            for (int i = 0; i < missing.size(); i++) {
+                if (i > 0) message.append(", ");
+                message.append(KidsDefaultSmsRole.permissionDisplayName(missing.get(i)));
+            }
+            message.append(held ? "."
+                    : ". Они запрашиваются только после выдачи роли и объяснения.");
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Роль SMS/MMS по умолчанию")
+                .setMessage(message.toString())
+                .setNegativeButton("Закрыть", null);
+        if (held) {
+            builder.setPositiveButton("Настройки Android", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    KidsDefaultSmsRole.openDefaultSmsSettings(KidsParentActivity.this);
+                }
+            });
+            builder.setNeutralButton("Разрешения", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    showDefaultSmsPermissionExplanation();
+                }
+            });
+        } else if (available) {
+            builder.setPositiveButton("Выдать роль", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    requestDefaultSmsRole();
+                }
+            });
+        }
+        builder.show();
+    }
+
+    private void requestDefaultSmsRole() {
+        if (!KidsDefaultSmsRole.isSupported(this)) return;
+        Intent intent = KidsDefaultSmsRole.createRequestIntent(this);
+        if (intent == null) {
+            KidsDefaultSmsRole.openDefaultSmsSettings(this);
+            return;
+        }
+        try {
+            startActivityForResult(intent, REQUEST_DEFAULT_SMS_ROLE);
+        } catch (RuntimeException error) {
+            KidsDefaultSmsRole.openDefaultSmsSettings(this);
+        }
+    }
+
+    private void showDefaultSmsPermissionExplanation() {
+        if (!KidsDefaultSmsRole.isHeld(this)) {
+            Toast.makeText(this,
+                    "Сначала назначьте KidsHome приложением SMS/MMS по умолчанию.",
+                    Toast.LENGTH_LONG).show();
+            showDefaultSmsRoleInfo();
+            return;
+        }
+        final List<String> missing = KidsDefaultSmsRole.missingPermissions(this);
+        if (missing.isEmpty()) {
+            Toast.makeText(this, "Все разрешения для SMS и MMS уже выданы.",
+                    Toast.LENGTH_SHORT).show();
+            showDefaultSmsRoleInfo();
+            return;
+        }
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < missing.size(); i++) {
+            if (i > 0) list.append(", ");
+            list.append(KidsDefaultSmsRole.permissionDisplayName(missing.get(i)));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Разрешения для SMS и MMS")
+                .setMessage("KidsHome нужны разрешения: " + list + ".\n\n"
+                        + "Приём SMS, MMS и WAP-push нужен для получения входящих сообщений. "
+                        + "Чтение SMS — чтобы записывать и показывать сообщения в системном "
+                        + "хранилище. Отправка SMS используется только для разрешённых "
+                        + "контактов из экрана переписки KidsHome.\n\n"
+                        + "Разрешения запрашиваются только после этого объяснения. Если "
+                        + "отказаться, входящие сообщения не будут приниматься.")
+                .setPositiveButton("Разрешить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (Build.VERSION.SDK_INT >= 23) {
+                            requestPermissions(missing.toArray(new String[missing.size()]),
+                                    REQUEST_DEFAULT_SMS_PERMISSIONS);
+                        } else {
+                            applyPermissionResult(REQUEST_DEFAULT_SMS_PERMISSIONS,
+                                    KidsDefaultSmsRole.missingPermissions(
+                                            KidsParentActivity.this).isEmpty());
+                        }
+                    }
+                })
+                .setNegativeButton("Не сейчас", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showDefaultSmsRoleInfo();
+                    }
+                })
+                .show();
+    }
+
+    private void showQuarantine() {
+        final List<DatabaseHelper.KidQuarantineEntry> entries =
+                database.getKidQuarantineEntries();
+        if (entries.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Карантин SMS/MMS")
+                    .setMessage("Карантин пуст. Сюда попадают SMS и MMS от отправителей, "
+                            + "запрещённых правилами, пока KidsHome исполняет роль приложения "
+                            + "SMS/MMS по умолчанию. Такие сообщения не записываются в "
+                            + "системное хранилище и не показываются ребёнку.")
+                    .setPositiveButton("Понятно", null)
+                    .show();
+            return;
+        }
+        final String[] labels = new String[entries.size()];
+        SimpleDateFormat format = new SimpleDateFormat("dd.MM HH:mm",
+                java.util.Locale.getDefault());
+        for (int i = 0; i < entries.size(); i++) {
+            DatabaseHelper.KidQuarantineEntry entry = entries.get(i);
+            String prefix = DatabaseHelper.QUARANTINE_TYPE_MMS.equals(entry.messageType)
+                    ? "[MMS] " : "[SMS] ";
+            String sender = entry.sender == null || entry.sender.trim().length() == 0
+                    ? "неизвестный отправитель" : entry.sender.trim();
+            String brief;
+            if (DatabaseHelper.QUARANTINE_TYPE_MMS.equals(entry.messageType)) {
+                brief = entry.subject != null && entry.subject.trim().length() > 0
+                        ? entry.subject.trim() : quarantineStateLabel(entry);
+            } else {
+                brief = entry.body == null ? "" : entry.body;
+            }
+            brief = brief.replace('\n', ' ').replace('\r', ' ').trim();
+            if (brief.length() > 40) brief = brief.substring(0, 40) + "…";
+            labels[i] = prefix + format.format(new Date(entry.timestamp)) + " · "
+                    + sender + (brief.length() > 0 ? " · " + brief : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Карантин SMS/MMS (" + entries.size() + ")")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which < 0 || which >= entries.size()) return;
+                        showQuarantineEntry(entries.get(which).id);
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private String quarantineStateLabel(DatabaseHelper.KidQuarantineEntry entry) {
+        String state = entry.downloadState == null ? DatabaseHelper.QUARANTINE_STATE_NONE
+                : entry.downloadState;
+        if (DatabaseHelper.QUARANTINE_STATE_DOWNLOADED.equals(state)) {
+            return "вложение загружено";
+        }
+        if (DatabaseHelper.QUARANTINE_STATE_DOWNLOADING.equals(state)) {
+            return "загрузка…";
+        }
+        if (DatabaseHelper.QUARANTINE_STATE_FAILED.equals(state)) {
+            return "ошибка загрузки";
+        }
+        if (DatabaseHelper.QUARANTINE_STATE_EXPIRED.equals(state)) {
+            return "срок действия истёк";
+        }
+        return "вложение не загружено";
+    }
+
+    private void showQuarantineEntry(final long id) {
+        final DatabaseHelper.KidQuarantineEntry entry = database.getKidQuarantineEntry(id);
+        if (entry == null) {
+            showQuarantine();
+            return;
+        }
+        final boolean isMms = DatabaseHelper.QUARANTINE_TYPE_MMS.equals(entry.messageType);
+        final long now = System.currentTimeMillis();
+        final String state = entry.downloadState == null ? DatabaseHelper.QUARANTINE_STATE_NONE
+                : entry.downloadState;
+        final boolean downloaded = DatabaseHelper.QUARANTINE_STATE_DOWNLOADED.equals(state);
+        final boolean downloading = DatabaseHelper.QUARANTINE_STATE_DOWNLOADING.equals(state);
+        final boolean expired = DatabaseHelper.QUARANTINE_STATE_EXPIRED.equals(state)
+                || (!downloaded && !downloading
+                && entry.expiryMs > 0L && entry.expiryMs <= now);
+        final boolean canDownload = isMms && !downloaded && !downloading && !expired;
+
+        StringBuilder message = new StringBuilder();
+        SimpleDateFormat format = new SimpleDateFormat("dd.MM.yyyy HH:mm",
+                java.util.Locale.getDefault());
+        message.append("Отправитель: ")
+                .append(entry.sender == null || entry.sender.trim().length() == 0
+                        ? "неизвестный" : entry.sender.trim())
+                .append("\nПолучено: ").append(format.format(new Date(entry.timestamp)))
+                .append("\nПричина: запрещённый отправитель\n");
+        if (!isMms) {
+            message.append("\nТекст сообщения:\n").append(entry.body == null ? "" : entry.body);
+        } else {
+            if (entry.subject != null && entry.subject.trim().length() > 0) {
+                message.append("\nТема: ").append(entry.subject.trim());
+            }
+            if (entry.sizeBytes > 0L) {
+                message.append("\nРазмер: ").append(formatSize(entry.sizeBytes));
+            }
+            message.append("\n\n");
+            if (downloaded) {
+                message.append("Вложение загружено по запросу родителя и хранится только в "
+                        + "приватном хранилище KidsHome.\n");
+                if (entry.summary != null && entry.summary.length() > 0) {
+                    message.append(entry.summary);
+                }
+            } else if (downloading) {
+                message.append("Загрузка MMS выполняется…");
+            } else if (DatabaseHelper.QUARANTINE_STATE_FAILED.equals(state)) {
+                message.append("Не удалось скачать MMS");
+                if (entry.downloadError != null && entry.downloadError.length() > 0) {
+                    message.append(": ").append(entry.downloadError);
+                } else {
+                    message.append(".");
+                }
+            } else if (expired) {
+                message.append("Срок действия MMS истёк, загрузка недоступна.");
+            } else {
+                message.append("Вложение не загружено. Автоматическая загрузка отключена: "
+                        + "MMS можно скачать только по вашему запросу.");
+            }
+        }
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(isMms ? "MMS в карантине" : "SMS в карантине")
+                .setMessage(message.toString());
+        if (canDownload) {
+            builder.setPositiveButton("Скачать MMS", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    if (requestQuarantineDownload(entry)) {
+                        Toast.makeText(KidsParentActivity.this,
+                                "Загрузка MMS запущена. Статус появится в карантине.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    showQuarantineEntry(entry.id);
+                }
+            });
+            builder.setNeutralButton("Удалить", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    confirmDeleteQuarantine(entry);
+                }
+            });
+            builder.setNegativeButton("Назад", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    showQuarantine();
+                }
+            });
+        } else if (isMms && (downloaded || expired || downloading)) {
+            if (!downloading) {
+                builder.setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (expired && !downloaded) {
+                            database.updateKidQuarantineDownload(entry.id,
+                                    DatabaseHelper.QUARANTINE_STATE_EXPIRED, "", "", "");
+                        }
+                        confirmDeleteQuarantine(entry);
+                    }
+                });
+            }
+            builder.setNegativeButton("Назад", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    showQuarantine();
+                }
+            });
+        } else {
+            builder.setPositiveButton(isMms ? "Обновить" : "Удалить",
+                    new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            if (isMms) {
+                                showQuarantineEntry(entry.id);
+                            } else {
+                                confirmDeleteQuarantine(entry);
+                            }
+                        }
+                    });
+            builder.setNegativeButton("Назад", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    showQuarantine();
+                }
+            });
+        }
+        builder.show();
+    }
+
+    private boolean requestQuarantineDownload(DatabaseHelper.KidQuarantineEntry entry) {
+        if (entry == null) return false;
+        if (!KidsDefaultSmsRole.isSupported(this) || !KidsDefaultSmsRole.isHeld(this)) {
+            Toast.makeText(this,
+                    "Чтобы скачать MMS из карантина, назначьте KidsHome приложением "
+                            + "SMS/MMS по умолчанию.",
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
+        if (entry.expiryMs > 0L && entry.expiryMs <= System.currentTimeMillis()) {
+            database.updateKidQuarantineDownload(entry.id,
+                    DatabaseHelper.QUARANTINE_STATE_EXPIRED, "", "", "");
+            Toast.makeText(this, "Срок действия MMS истёк.", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        if (entry.contentLocation == null || entry.contentLocation.trim().length() == 0) {
+            database.updateKidQuarantineDownload(entry.id,
+                    DatabaseHelper.QUARANTINE_STATE_FAILED,
+                    "В уведомлении MMS нет адреса для загрузки.", "", "");
+            Toast.makeText(this, "Не удалось запустить загрузку MMS.", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        database.updateKidQuarantineDownload(entry.id,
+                DatabaseHelper.QUARANTINE_STATE_DOWNLOADING, "", "", "");
+        KidsMmsFileStore.deletePrivateFile(this,
+                KidsMmsFileStore.quarantineFile(this, entry.id).getAbsolutePath());
+        boolean started = KidsMmsDownloader.start(this, KidsMmsDownloader.KIND_QUARANTINE,
+                0, entry.id, entry.sender, entry.timestamp, entry.contentLocation,
+                entry.subscriptionId);
+        if (!started) {
+            DatabaseHelper.KidQuarantineEntry fresh = database.getKidQuarantineEntry(entry.id);
+            if (fresh == null || !DatabaseHelper.QUARANTINE_STATE_FAILED.equals(
+                    fresh.downloadState)) {
+                database.updateKidQuarantineDownload(entry.id,
+                        DatabaseHelper.QUARANTINE_STATE_FAILED,
+                        "Не удалось запустить загрузку MMS.", "", "");
+            }
+            Toast.makeText(this, "Не удалось запустить загрузку MMS.", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        return true;
+    }
+
+    private void confirmDeleteQuarantine(final DatabaseHelper.KidQuarantineEntry entry) {
+        if (entry == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Удалить сообщение?")
+                .setMessage("Сообщение и загруженное вложение будут удалены из карантина "
+                        + "KidsHome безвозвратно.")
+                .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        DatabaseHelper.KidQuarantineEntry fresh =
+                                database.getKidQuarantineEntry(entry.id);
+                        String localPath = fresh == null ? entry.localPath : fresh.localPath;
+                        database.deleteKidQuarantineEntry(entry.id);
+                        KidsMmsFileStore.deletePrivateFile(
+                                KidsParentActivity.this, localPath);
+                        Toast.makeText(KidsParentActivity.this,
+                                "Удалено из карантина.", Toast.LENGTH_SHORT).show();
+                        showQuarantine();
+                    }
+                })
+                .setNegativeButton("Отмена", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showQuarantineEntry(entry.id);
+                    }
+                })
+                .show();
+    }
+
+    private static String formatSize(long bytes) {
+        if (bytes < 1024L) return bytes + " Б";
+        if (bytes < 1024L * 1024L) {
+            return String.format(java.util.Locale.US, "%.1f КБ", bytes / 1024.0);
+        }
+        return String.format(java.util.Locale.US, "%.1f МБ",
+                bytes / (1024.0 * 1024.0));
+    }
+
+    private void showSecurityGuidance() {
+        if (Build.VERSION.SDK_INT < 21) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Безопасность и закрепление экрана")
+                    .setMessage("На Android 4.2–4.4 (API 17–20) встроенное закрепление экрана "
+                            + "(Screen Pinning) недоступно. KidsHome остаётся лаунчером с "
+                            + "добросовестным (best-effort) ограничением: он не заменяет "
+                            + "Device Owner/DPC и не может надёжно скрыть системные настройки, "
+                            + "другие приложения или экстренные вызовы.\n\n"
+                            + "Для ограничений времени обязательно включите уведомления "
+                            + "и доступ к статистике использования.")
+                    .setPositiveButton("Настройки безопасности", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            openSecuritySettings();
+                        }
+                    })
+                    .setNeutralButton("Уведомления", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            openNotificationSettings();
+                        }
+                    })
+                    .setNegativeButton("Закрыть", null)
+                    .show();
+            return;
+        }
+        final boolean pinned = KidsScreenPinning.isPinned(this);
+        final boolean autoPin = KidsScreenPinning.isAutoPinEnabled(this);
+        final boolean secure = KidsScreenPinning.isDeviceSecure(this);
+        final String[] items = {
+                "Закрепить KidsHome сейчас",
+                "Автозакрепление при открытии KidsHome: "
+                        + (autoPin ? "включено" : "выключено"),
+                "Настройки безопасности Android (Закрепление экрана)",
+                "Настройки уведомлений",
+                "Как работает закрепление и ограничения"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Безопасность и закрепление экрана")
+                .setMessage("Сейчас: " + (pinned ? "экран закреплён" : "экран не закреплён")
+                        + ". Блокировка устройства (PIN, графический ключ или пароль): "
+                        + (secure ? "настроена" : "не настроена") + ".")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            confirmPinKidsHome();
+                        } else if (which == 1) {
+                            if (autoPin) {
+                                KidsScreenPinning.setAutoPinEnabled(
+                                        KidsParentActivity.this, false);
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Автозакрепление выключено.",
+                                        Toast.LENGTH_SHORT).show();
+                            } else {
+                                KidsScreenPinning.setAutoPinEnabled(
+                                        KidsParentActivity.this, true);
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Автозакрепление включено: при каждом открытии KidsHome "
+                                                + "экран будет закрепляться. Для выхода "
+                                                + "используйте родительский PIN.",
+                                        Toast.LENGTH_LONG).show();
+                            }
+                            showSecurityGuidance();
+                        } else if (which == 2) {
+                            openSecuritySettings();
+                        } else if (which == 3) {
+                            openNotificationSettings();
+                        } else if (which == 4) {
+                            showPinningExplanation();
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void confirmPinKidsHome() {
+        if (Build.VERSION.SDK_INT < 21) {
+            Toast.makeText(this,
+                    "Закрепление экрана доступно на Android 5.0 и новее.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        String message = "Перед закреплением включите в настройках безопасности Android "
+                + "«Закрепление экрана» и «Спрашивать PIN перед снятием закрепления». Для этого "
+                + "на устройстве должна быть блокировка экрана (PIN, графический ключ или пароль).\n\n"
+                + (KidsScreenPinning.isDeviceSecure(this) ? ""
+                : "Сейчас блокировка экрана не настроена: система может не запрашивать PIN "
+                + "при снятии закрепления.\n\n")
+                + "После подтверждения откроется экран ребёнка в режиме закрепления. Чтобы "
+                + "выйти, родитель должен долго нажать на заголовок «Мой мир» в KidsHome и "
+                + "ввести родительский PIN, либо снять закрепление системным способом "
+                + "(удерживайте «Обзор» и «Назад»).\n\n"
+                + "Закрепление экрана — не полноценный киоск: оно не заменяет Device Owner/DPC, "
+                + "экстренные вызовы и системные функции не блокируются.";
+        new AlertDialog.Builder(this)
+                .setTitle("Закрепить KidsHome?")
+                .setMessage(message)
+                .setPositiveButton("Закрепить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        KidsScreenPinning.requestPinOnce(KidsParentActivity.this);
+                        try {
+                            Intent home = new Intent(KidsParentActivity.this,
+                                    KidsHomeActivity.class);
+                            home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                            startActivity(home);
+                        } catch (RuntimeException error) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Не удалось открыть KidsHome.",
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        finish();
+                    }
+                })
+                .setNeutralButton("Настройки безопасности", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openSecuritySettings();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void showPinningExplanation() {
+        new AlertDialog.Builder(this)
+                .setTitle("Закрепление экрана и ограничения")
+                .setMessage("KidsHome — лаунчер с добросовестным (best-effort) ограничением. "
+                        + "Он не может надёжно скрыть шторку уведомлений, системные настройки, "
+                        + "другие приложения, системный экран звонка или экстренные вызовы "
+                        + "и не заменяет Device Owner/DPC.\n\n"
+                        + "Дополнительный барьер — встроенное «Закрепление экрана» (Screen "
+                        + "Pinning, Android 5.0+). Включите его в настройках безопасности "
+                        + "Android и добавьте «Спрашивать PIN перед снятием закрепления»; "
+                        + "затем нажмите «Закрепить KidsHome сейчас» или включите "
+                        + "автозакрепление. Пока экран закреплён, выход из меню недавних "
+                        + "приложений требует разблокировки устройства, а выход в настройки "
+                        + "KidsHome — родительского PIN (долгое нажатие на заголовок «Мой мир»).\n\n"
+                        + "На разных прошивках путь к настройкам закрепления и поведение "
+                        + "системных кнопок могут отличаться; экстренные вызовы не блокируются. "
+                        + "Для ограничений времени обязательно включите уведомления "
+                        + "(на Android 10+ уведомление возвращает в KidsHome) и доступ "
+                        + "к статистике использования.")
+                .setPositiveButton("Настройки безопасности", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openSecuritySettings();
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void openSecuritySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+        } catch (RuntimeException error) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (RuntimeException ignored) {
+                Toast.makeText(this, "Не удалось открыть настройки безопасности.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    // ---- Parent contact allow/block list editor ----
+
     private void showContactManager() {
-        final List<DatabaseHelper.KidContact> contacts = database.getKidAllowedContacts();
+        showContactRuleManager("allow");
+    }
+
+    private void showContactRuleManager(final String ruleType) {
+        final boolean allow = "allow".equals(ruleType);
+        final List<DatabaseHelper.KidContact> contacts = allow
+                ? database.getKidAllowedContacts()
+                : database.getKidBlockedContacts();
         final String[] labels = new String[contacts.size()];
         for (int i = 0; i < contacts.size(); i++) {
             DatabaseHelper.KidContact contact = contacts.get(i);
             labels[i] = contact.displayName + " — " + contact.phoneNumber;
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("Разрешённые контакты");
+                .setTitle(allow ? "Разрешённые контакты" : "Запрещённые контакты");
         if (labels.length == 0) {
-            builder.setMessage("Список пуст. Добавьте контакты, которым ребёнку разрешено звонить или писать из дока KidsHome.");
+            builder.setMessage(allow
+                    ? "Список пуст. Добавьте контакты, которым ребёнку разрешено звонить или писать из KidsHome."
+                    : "Список пуст. В режиме «все, кроме запрещённых» звонки и SMS на эти номера будут блокироваться.");
         } else {
             builder.setItems(labels, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
@@ -1181,15 +2482,21 @@ public final class KidsParentActivity extends Activity {
                     new AlertDialog.Builder(KidsParentActivity.this)
                             .setTitle(selected.displayName)
                             .setMessage(selected.phoneNumber)
-                            .setPositiveButton("Удалить из разрешённых", new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface d, int w) {
-                                    database.deleteKidAllowedContact(selected.phoneNumber);
-                                    showContactManager();
-                                }
-                            })
+                            .setPositiveButton(allow ? "Удалить из разрешённых"
+                                    : "Удалить из запрещённых",
+                                    new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int w) {
+                                            if (allow) {
+                                                database.deleteKidAllowedContact(selected.phoneNumber);
+                                            } else {
+                                                database.deleteKidBlockedContact(selected.phoneNumber);
+                                            }
+                                            showContactRuleManager(ruleType);
+                                        }
+                                    })
                             .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
                                 @Override public void onClick(DialogInterface d, int w) {
-                                    showContactManager();
+                                    showContactRuleManager(ruleType);
                                 }
                             }).show();
                 }
@@ -1197,14 +2504,74 @@ public final class KidsParentActivity extends Activity {
         }
         builder.setPositiveButton("Добавить", new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface dialog, int which) {
-                showAddContactDialog();
+                showAddContactDialog(ruleType);
+            }
+        });
+        builder.setNeutralButton("Из контактов", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface dialog, int which) {
+                ensureReadContactsForPicker(ruleType);
             }
         });
         builder.setNegativeButton("Закрыть", null);
         builder.show();
     }
 
-    private void showAddContactDialog() {
+    private void ensureReadContactsForPicker(final String ruleType) {
+        if (KidsCommsUtils.hasPermission(this, Manifest.permission.READ_CONTACTS)) {
+            showDeviceContactPicker(ruleType);
+            return;
+        }
+        pendingContactRule = ruleType;
+        showPermissionExplanation("Доступ к контактам",
+                "KidsHome прочитает список контактов только на этом устройстве, чтобы вы "
+                        + "выбрали номер для списка. Данные не отправляются в сеть и не передаются "
+                        + "третьим лицам.",
+                REQUEST_CONTACTS_PERMISSION,
+                new String[]{Manifest.permission.READ_CONTACTS});
+    }
+
+    private void showDeviceContactPicker(final String ruleType) {
+        final List<KidsCommsUtils.DeviceContact> contacts =
+                KidsCommsUtils.loadDeviceContacts(this, 300);
+        if (contacts.isEmpty()) {
+            Toast.makeText(this, "Контакты не найдены или доступ к контактам не разрешён.",
+                    Toast.LENGTH_LONG).show();
+            showContactRuleManager(ruleType);
+            return;
+        }
+        final String[] labels = new String[contacts.size()];
+        for (int i = 0; i < contacts.size(); i++) {
+            KidsCommsUtils.DeviceContact contact = contacts.get(i);
+            labels[i] = contact.displayName + " — " + contact.phoneNumber;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("allow".equals(ruleType)
+                        ? "Выбрать разрешённый контакт" : "Выбрать запрещённый контакт")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which < 0 || which >= contacts.size()) return;
+                        KidsCommsUtils.DeviceContact contact = contacts.get(which);
+                        if (database.saveKidContactRule(ruleType, contact.displayName,
+                                contact.phoneNumber)) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Контакт добавлен.", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Не удалось сохранить контакт.", Toast.LENGTH_LONG).show();
+                        }
+                        showContactRuleManager(ruleType);
+                    }
+                })
+                .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        showContactRuleManager(ruleType);
+                    }
+                })
+                .show();
+    }
+
+    private void showAddContactDialog(final String ruleType) {
+        final boolean allow = "allow".equals(ruleType);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(4));
@@ -1218,21 +2585,21 @@ public final class KidsParentActivity extends Activity {
         form.addView(name);
         form.addView(phone);
         new AlertDialog.Builder(this)
-                .setTitle("Новый разрешённый контакт")
+                .setTitle(allow ? "Новый разрешённый контакт" : "Новый запрещённый контакт")
                 .setMessage("Введите имя и номер вручную. Данные хранятся только в KidsHome.")
                 .setView(form)
                 .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        if (database.saveKidAllowedContact(name.getText().toString(),
+                        if (database.saveKidContactRule(ruleType, name.getText().toString(),
                                 phone.getText().toString())) {
                             Toast.makeText(KidsParentActivity.this,
                                     "Контакт добавлен.", Toast.LENGTH_SHORT).show();
                         } else {
                             Toast.makeText(KidsParentActivity.this,
-                                    "Укажите имя и корректный номер (не менее 3 цифр).",
+                                    "Укажите корректный номер (не менее 3 цифр).",
                                     Toast.LENGTH_LONG).show();
                         }
-                        showContactManager();
+                        showContactRuleManager(ruleType);
                     }
                 })
                 .setNegativeButton("Отмена", null)

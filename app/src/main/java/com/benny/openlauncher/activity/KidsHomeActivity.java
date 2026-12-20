@@ -19,9 +19,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
@@ -29,9 +32,12 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.benny.openlauncher.model.App;
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsParentPin;
+import com.benny.openlauncher.util.KidsScreenPinning;
 import com.benny.openlauncher.util.KidsTimeLimitPolicy;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
 
@@ -70,6 +76,7 @@ public final class KidsHomeActivity extends Activity {
     private final List<KidAppEntry> approvedApps = new ArrayList<>();
     private DatabaseHelper database;
     private HorizontalScrollView desktopPages;
+    private boolean pinSessionActive;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,6 +98,20 @@ public final class KidsHomeActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(tracking);
                 else startService(tracking);
             }
+            updateScreenPinning();
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && pinSessionActive && Build.VERSION.SDK_INT >= 21
+                && !KidsScreenPinning.isPinned(this)) {
+            pinSessionActive = false;
+            // A system unpin returns to unpinned KidsHome; do not immediately re-pin on the
+            // next resume while the child stays on this screen.
+            KidsScreenPinning.markParentUnlock(this);
+            Toast.makeText(this, "Закрепление экрана снято.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -158,7 +179,11 @@ public final class KidsHomeActivity extends Activity {
         header.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
         title.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View view) {
-                startActivity(new Intent(KidsHomeActivity.this, KidsParentActivity.class));
+                if (KidsScreenPinning.isPinned(KidsHomeActivity.this)) {
+                    showParentPinToUnpin();
+                } else {
+                    startActivity(new Intent(KidsHomeActivity.this, KidsParentActivity.class));
+                }
                 return true;
             }
         });
@@ -430,22 +455,34 @@ public final class KidsHomeActivity extends Activity {
         return dock;
     }
 
-    /**
-     * Opens the device's system app without granting KidsHome permission to place
-     * calls, send SMS, or read the photo library. Contact allow-list enforcement
-     * will be added in the parent-controlled communication stage.
-     */
+    /** Opens internal child calls/SMS screens or an OS app for camera/photos. */
     private void launchDockAction(String action) {
         if ("home".equals(action)) {
             if (desktopPages != null) desktopPages.smoothScrollTo(0, 0);
             return;
         }
 
-        Intent intent;
         if ("calls".equals(action) || "sms".equals(action)) {
-            showAllowedContactPicker(action);
+            boolean calls = "calls".equals(action);
+            if (!database.isKidCommEnabled(calls
+                    ? DatabaseHelper.COMM_CALLS_ENABLED
+                    : DatabaseHelper.COMM_SMS_ENABLED, false)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Пока недоступно")
+                        .setMessage(calls
+                                ? "Родители ещё не включили звонки. Попросите их открыть настройки KidsHome."
+                                : "Родители ещё не включили SMS. Попросите их открыть настройки KidsHome.")
+                        .setPositiveButton("Понятно", null)
+                        .show();
+                return;
+            }
+            startActivity(new Intent(this,
+                    calls ? KidsCallsActivity.class : KidsSmsActivity.class));
             return;
-        } else if ("camera".equals(action)) {
+        }
+
+        Intent intent;
+        if ("camera".equals(action)) {
             intent = new Intent("android.media.action.IMAGE_CAPTURE");
         } else if ("photos".equals(action)) {
             intent = new Intent(Intent.ACTION_GET_CONTENT);
@@ -468,46 +505,6 @@ public final class KidsHomeActivity extends Activity {
         }
     }
 
-    /** Child communication entry point: only parent-approved local contacts are offered. */
-    private void showAllowedContactPicker(final String action) {
-        List<DatabaseHelper.KidContact> contacts = database.getKidAllowedContacts();
-        if (contacts.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Контакты не настроены")
-                    .setMessage("Попросите родителей добавить разрешённые контакты в настройках KidsHome.")
-                    .setPositiveButton("Понятно", null)
-                    .show();
-            return;
-        }
-        final String[] labels = new String[contacts.size()];
-        for (int i = 0; i < contacts.size(); i++) {
-            DatabaseHelper.KidContact contact = contacts.get(i);
-            labels[i] = contact.displayName + "  " + contact.phoneNumber;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Выберите контакт")
-                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
-                        if (which < 0 || which >= contacts.size()) return;
-                        String number = contacts.get(which).phoneNumber;
-                        Intent intent = "calls".equals(action)
-                                ? new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
-                                : new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null));
-                        try {
-                            startActivity(intent);
-                        } catch (ActivityNotFoundException | SecurityException error) {
-                            new AlertDialog.Builder(KidsHomeActivity.this)
-                                    .setTitle("Функция недоступна")
-                                    .setMessage("На устройстве не найдено приложение для этой операции.")
-                                    .setPositiveButton("Понятно", null)
-                                    .show();
-                        }
-                    }
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
-    }
-
     private void requestHomeRole() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -526,6 +523,124 @@ public final class KidsHomeActivity extends Activity {
             }
         } catch (RuntimeException ignored) {
             startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    // ---- Screen Pinning (built-in lock task, API 21+) ----
+
+    private void updateScreenPinning() {
+        if (Build.VERSION.SDK_INT < 21) {
+            if (KidsScreenPinning.consumePinRequest(this)) {
+                Toast.makeText(this,
+                        "Закрепление экрана доступно на Android 5.0 и новее.",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        boolean request = KidsScreenPinning.consumePinRequest(this);
+        boolean pinned = KidsScreenPinning.isPinned(this);
+        if (pinned) {
+            pinSessionActive = true;
+            // Keep a pending parent-unlock suppression until the first unpinned resume.
+            return;
+        }
+        boolean suppressAuto = KidsScreenPinning.consumeParentUnlock(this);
+        boolean auto = KidsScreenPinning.isAutoPinEnabled(this);
+        if (pinSessionActive) {
+            pinSessionActive = false;
+            // The child screen lost lock-task state (for example via the system unpin
+            // gesture). Do not immediately re-pin on this same resume, which would loop.
+            suppressAuto = true;
+            if (!request) {
+                Toast.makeText(this, "Закрепление экрана снято.", Toast.LENGTH_SHORT).show();
+            }
+        }
+        if (request || (auto && !suppressAuto)) {
+            if (KidsScreenPinning.startPinSafely(this)) {
+                pinSessionActive = true;
+            } else {
+                Toast.makeText(this,
+                        "Не удалось закрепить экран. Проверьте настройки «Закрепление "
+                                + "экрана» в Android.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void showParentPinToUnpin() {
+        if (!KidsParentPin.hasPin(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Выход из закрепления")
+                    .setMessage("Родительский PIN ещё не задан, поэтому снять закрепление "
+                            + "из KidsHome нельзя. Снимите закрепление системным способом "
+                            + "(удерживайте «Обзор» и «Назад» и подтвердите блокировку "
+                            + "экрана), затем задайте родительский PIN в настройках "
+                            + "KidsHome.")
+                    .setPositiveButton("Понятно", null)
+                    .show();
+            return;
+        }
+        final EditText pinInput = new EditText(this);
+        pinInput.setInputType(InputType.TYPE_CLASS_NUMBER
+                | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        pinInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        pinInput.setGravity(Gravity.CENTER);
+        pinInput.setTextSize(24);
+        pinInput.setHint("Родительский PIN");
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Выход из закрепления")
+                .setMessage("Введите родительский PIN, чтобы снять закрепление экрана "
+                        + "и открыть настройки.")
+                .setView(pinInput)
+                .setPositiveButton("Продолжить", null)
+                .setNegativeButton("Отмена", null)
+                .create();
+        dialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override public void onShow(android.content.DialogInterface d) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                        new View.OnClickListener() {
+                            @Override public void onClick(View view) {
+                                String value = pinInput.getText().toString();
+                                if (value.length() != 4) {
+                                    pinInput.setError("Нужно ровно 4 цифры");
+                                    return;
+                                }
+                                int result = KidsParentPin.verifyPin(
+                                        KidsHomeActivity.this, value);
+                                if (result == KidsParentPin.RESULT_OK) {
+                                    dialog.dismiss();
+                                    exitPinningAndOpenParent();
+                                } else if (result == KidsParentPin.RESULT_LOCKED) {
+                                    pinInput.setText("");
+                                    long seconds = Math.max(1L,
+                                            KidsParentPin.remainingLockSeconds(
+                                                    KidsHomeActivity.this));
+                                    Toast.makeText(KidsHomeActivity.this,
+                                            "Слишком много попыток. Попробуйте через "
+                                                    + seconds + " сек.",
+                                            Toast.LENGTH_LONG).show();
+                                } else {
+                                    pinInput.setText("");
+                                    pinInput.setError("Неверный PIN");
+                                }
+                            }
+                        });
+            }
+        });
+        dialog.show();
+    }
+
+    private void exitPinningAndOpenParent() {
+        if (Build.VERSION.SDK_INT >= 21 && KidsScreenPinning.isPinned(this)) {
+            KidsScreenPinning.markParentUnlock(this);
+            KidsScreenPinning.stopPinSafely(this);
+            pinSessionActive = false;
+        }
+        try {
+            startActivity(new Intent(this, KidsParentActivity.class));
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "Не удалось открыть родительские настройки.",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 

@@ -48,21 +48,31 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 3);
+        super(c, DATABASE_HOME, null, 5);
         _db = getWritableDatabase();
         _context = c;
     }
+
+    public static final String COMM_CALLS_ENABLED = "calls_enabled";
+    public static final String COMM_SMS_ENABLED = "sms_enabled";
+    public static final String COMM_SMS_INBOUND_ENABLED = "sms_inbound_enabled";
+    public static final String COMM_DIALPAD_ENABLED = "dialpad_enabled";
+    public static final String COMM_CONTACT_MODE = "contact_mode";
 
     public void onCreate(SQLiteDatabase db) {
         db.execSQL(SQL_CREATE);
         createKidsHomeTables(db);
         createKidTimeRequestTables(db);
+        createKidCommunicationTables(db);
+        createKidSmsQuarantineTables(db);
     }
 
     /** Schema upgrades are additive; the existing launcher layout must never be dropped. */
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) createKidsHomeTables(db);
         if (oldVersion < 3) createKidTimeRequestTables(db);
+        if (oldVersion < 4) createKidCommunicationTables(db);
+        if (oldVersion < 5) createKidSmsQuarantineTables(db);
     }
 
     @Override
@@ -442,11 +452,20 @@ public class DatabaseHelper extends SQLiteOpenHelper {
 
     /** Returns only contacts explicitly approved by the parent. Numbers are stored locally. */
     public List<KidContact> getKidAllowedContacts() {
+        return getKidContactsByRule("allow");
+    }
+
+    /** Returns contacts explicitly blocked by the parent for blocklist mode. */
+    public List<KidContact> getKidBlockedContacts() {
+        return getKidContactsByRule("block");
+    }
+
+    private List<KidContact> getKidContactsByRule(String ruleType) {
         List<KidContact> contacts = new ArrayList<>();
         Cursor cursor = getReadableDatabase().rawQuery(
                 "SELECT phone_number, display_name FROM kid_contact_rules " +
-                        "WHERE rule_type = 'allow' ORDER BY display_name COLLATE NOCASE ASC",
-                null);
+                        "WHERE rule_type = ? ORDER BY display_name COLLATE NOCASE ASC",
+                new String[]{ruleType});
         try {
             while (cursor.moveToNext()) {
                 contacts.add(new KidContact(cursor.getString(0), cursor.getString(1)));
@@ -459,17 +478,25 @@ public class DatabaseHelper extends SQLiteOpenHelper {
 
     /** Adds or updates a parent-approved contact. */
     public boolean saveKidAllowedContact(String displayName, String phoneNumber) {
+        return saveKidContactRule("allow", displayName, phoneNumber);
+    }
+
+    /** Adds or updates a parent-blocked contact. */
+    public boolean saveKidBlockedContact(String displayName, String phoneNumber) {
+        return saveKidContactRule("block", displayName, phoneNumber);
+    }
+
+    public boolean saveKidContactRule(String ruleType, String displayName, String phoneNumber) {
+        if (!"allow".equals(ruleType) && !"block".equals(ruleType)) return false;
         String name = displayName == null ? "" : displayName.trim();
         String number = phoneNumber == null ? "" : phoneNumber.trim();
-        int digits = 0;
-        for (int i = 0; i < number.length(); i++) {
-            if (Character.isDigit(number.charAt(i))) digits++;
-        }
-        if (name.length() == 0 || digits < 3 || number.length() > 64) return false;
+        if (!KidsCommunicationPolicy.isValidNumber(number) || number.length() > 64) return false;
+        if (name.length() == 0) name = number;
+        if (name.length() > 80) name = name.substring(0, 80);
         ContentValues values = new ContentValues();
         values.put("phone_number", number);
         values.put("display_name", name);
-        values.put("rule_type", "allow");
+        values.put("rule_type", ruleType);
         getWritableDatabase().insertWithOnConflict("kid_contact_rules", null, values,
                 SQLiteDatabase.CONFLICT_REPLACE);
         return true;
@@ -482,6 +509,13 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 new String[]{phoneNumber}) > 0;
     }
 
+    public boolean deleteKidBlockedContact(String phoneNumber) {
+        if (phoneNumber == null) return false;
+        return getWritableDatabase().delete("kid_contact_rules",
+                "phone_number = ? AND rule_type = 'block'",
+                new String[]{phoneNumber}) > 0;
+    }
+
     public static final class KidContact {
         public final String phoneNumber;
         public final String displayName;
@@ -490,6 +524,323 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             this.phoneNumber = phoneNumber;
             this.displayName = displayName;
         }
+    }
+
+    /** Local settings for calls/SMS; no network or external sharing is involved. */
+    public String getKidCommSetting(String key, String defaultValue) {
+        if (key == null) return defaultValue;
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT value FROM kid_comm_settings WHERE key = ?", new String[]{key});
+        try {
+            return cursor.moveToFirst() ? cursor.getString(0) : defaultValue;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public void setKidCommSetting(String key, String value) {
+        if (key == null) return;
+        ContentValues values = new ContentValues();
+        values.put("key", key);
+        values.put("value", value == null ? "" : value);
+        getWritableDatabase().insertWithOnConflict("kid_comm_settings", null, values,
+                SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public boolean isKidCommEnabled(String key, boolean defaultValue) {
+        return "1".equals(getKidCommSetting(key, defaultValue ? "1" : "0"));
+    }
+
+    public void setKidCommEnabled(String key, boolean enabled) {
+        setKidCommSetting(key, enabled ? "1" : "0");
+    }
+
+    public int getKidContactMode() {
+        try {
+            return KidsCommunicationPolicy.normalizeMode(
+                    Integer.parseInt(getKidCommSetting(COMM_CONTACT_MODE, "0")));
+        } catch (NumberFormatException ignored) {
+            return KidsCommunicationPolicy.MODE_ALLOWLIST;
+        }
+    }
+
+    public void setKidContactMode(int mode) {
+        setKidCommSetting(COMM_CONTACT_MODE,
+                String.valueOf(KidsCommunicationPolicy.normalizeMode(mode)));
+    }
+
+    public void logKidPhoneEvent(String eventType, String phoneNumber, long eventTime,
+                                 String direction) {
+        if (eventType == null || phoneNumber == null) return;
+        ContentValues values = new ContentValues();
+        values.put("event_type", eventType);
+        values.put("phone_number", phoneNumber);
+        values.put("event_time", eventTime);
+        values.put("direction", direction);
+        getWritableDatabase().insert("kid_phone_log", null, values);
+    }
+
+    public boolean saveKidSmsMessage(String contactNumber, String direction, String body,
+                                     long timestamp) {
+        if (contactNumber == null || contactNumber.trim().length() == 0
+                || body == null || body.length() == 0) {
+            return false;
+        }
+        if (!"in".equals(direction) && !"out".equals(direction)) return false;
+        ContentValues values = new ContentValues();
+        values.put("contact_number", contactNumber);
+        values.put("direction", direction);
+        values.put("body", body);
+        values.put("timestamp", timestamp);
+        values.put("read", "in".equals(direction) ? 0 : 1);
+        return getWritableDatabase().insert("kid_sms_messages", null, values) > 0;
+    }
+
+    public List<KidSmsMessage> getKidSmsMessages(String contactNumber) {
+        List<KidSmsMessage> messages = new ArrayList<>();
+        if (contactNumber == null) return messages;
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id, contact_number, direction, body, timestamp FROM kid_sms_messages " +
+                        "WHERE contact_number = ? ORDER BY timestamp ASC, id ASC",
+                new String[]{contactNumber});
+        try {
+            while (cursor.moveToNext()) {
+                messages.add(new KidSmsMessage(cursor.getLong(0), cursor.getString(1),
+                        cursor.getString(2), cursor.getString(3), cursor.getLong(4)));
+            }
+        } finally {
+            cursor.close();
+        }
+        return messages;
+    }
+
+    public static final class KidSmsMessage {
+        public final long id;
+        public final String contactNumber;
+        public final String direction;
+        public final String body;
+        public final long timestamp;
+
+        public KidSmsMessage(long id, String contactNumber, String direction, String body,
+                             long timestamp) {
+            this.id = id;
+            this.contactNumber = contactNumber;
+            this.direction = direction;
+            this.body = body;
+            this.timestamp = timestamp;
+        }
+    }
+
+    private void createKidCommunicationTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_comm_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_phone_log (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, phone_number TEXT NOT NULL, event_time INTEGER NOT NULL, direction TEXT)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_contact_rules (phone_number TEXT PRIMARY KEY, display_name TEXT, rule_type TEXT NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_sms_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, contact_number TEXT NOT NULL, direction TEXT NOT NULL, body TEXT NOT NULL, timestamp INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_sms_contact_time ON kid_sms_messages(contact_number, timestamp)");
+    }
+
+    // ---- Parent-only quarantine for blocked default-SMS-role messages (schema v5) ----
+
+    public static final String QUARANTINE_TYPE_SMS = "sms";
+    public static final String QUARANTINE_TYPE_MMS = "mms";
+    public static final String QUARANTINE_STATE_NONE = "none";
+    public static final String QUARANTINE_STATE_DOWNLOADING = "downloading";
+    public static final String QUARANTINE_STATE_DOWNLOADED = "downloaded";
+    public static final String QUARANTINE_STATE_FAILED = "failed";
+    public static final String QUARANTINE_STATE_EXPIRED = "expired";
+
+    private void createKidSmsQuarantineTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_sms_quarantine ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "message_type TEXT NOT NULL, "
+                + "sender TEXT NOT NULL, "
+                + "body TEXT NOT NULL DEFAULT '', "
+                + "subject TEXT NOT NULL DEFAULT '', "
+                + "timestamp INTEGER NOT NULL, "
+                + "reason TEXT NOT NULL, "
+                + "content_location TEXT NOT NULL DEFAULT '', "
+                + "transaction_id TEXT NOT NULL DEFAULT '', "
+                + "size_bytes INTEGER NOT NULL DEFAULT 0, "
+                + "expiry_ms INTEGER NOT NULL DEFAULT 0, "
+                + "subscription_id INTEGER NOT NULL DEFAULT -1, "
+                + "download_started_ms INTEGER NOT NULL DEFAULT 0, "
+                + "download_state TEXT NOT NULL DEFAULT 'none', "
+                + "download_error TEXT NOT NULL DEFAULT '', "
+                + "local_path TEXT NOT NULL DEFAULT '', "
+                + "summary TEXT NOT NULL DEFAULT '', "
+                + "created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_sms_quarantine_time ON kid_sms_quarantine(timestamp DESC)");
+    }
+
+    public static final class KidQuarantineEntry {
+        public final long id;
+        public final String messageType;
+        public final String sender;
+        public final String body;
+        public final String subject;
+        public final long timestamp;
+        public final String reason;
+        public final String contentLocation;
+        public final String transactionId;
+        public final long sizeBytes;
+        public final long expiryMs;
+        public final int subscriptionId;
+        public final long downloadStartedMs;
+        public final String downloadState;
+        public final String downloadError;
+        public final String localPath;
+        public final String summary;
+        public final long createdAt;
+
+        public KidQuarantineEntry(long id, String messageType, String sender, String body,
+                                  String subject, long timestamp, String reason,
+                                  String contentLocation, String transactionId, long sizeBytes,
+                                  long expiryMs, int subscriptionId, long downloadStartedMs,
+                                  String downloadState, String downloadError,
+                                  String localPath, String summary, long createdAt) {
+            this.id = id;
+            this.messageType = messageType;
+            this.sender = sender;
+            this.body = body;
+            this.subject = subject;
+            this.timestamp = timestamp;
+            this.reason = reason;
+            this.contentLocation = contentLocation;
+            this.transactionId = transactionId;
+            this.sizeBytes = sizeBytes;
+            this.expiryMs = expiryMs;
+            this.subscriptionId = subscriptionId;
+            this.downloadStartedMs = downloadStartedMs;
+            this.downloadState = downloadState;
+            this.downloadError = downloadError;
+            this.localPath = localPath;
+            this.summary = summary;
+            this.createdAt = createdAt;
+        }
+    }
+
+    public long insertKidSmsQuarantineSms(String sender, String body, long timestamp,
+                                          String reason) {
+        if (sender == null) sender = "";
+        if (body == null || body.length() == 0) return -1L;
+        ContentValues values = new ContentValues();
+        values.put("message_type", QUARANTINE_TYPE_SMS);
+        values.put("sender", limit(sender, 64));
+        values.put("body", body);
+        values.put("subject", "");
+        values.put("timestamp", timestamp > 0 ? timestamp : System.currentTimeMillis());
+        values.put("reason", reason == null ? "" : reason);
+        values.put("content_location", "");
+        values.put("transaction_id", "");
+        values.put("size_bytes", (long) body.getBytes(
+                java.nio.charset.Charset.forName("UTF-8")).length);
+        values.put("expiry_ms", 0L);
+        values.put("download_state", QUARANTINE_STATE_NONE);
+        values.put("download_error", "");
+        values.put("local_path", "");
+        values.put("summary", "");
+        values.put("created_at", System.currentTimeMillis());
+        return getWritableDatabase().insert("kid_sms_quarantine", null, values);
+    }
+
+    public long insertKidMmsQuarantine(String sender, String subject, long timestamp,
+                                       String reason, String contentLocation,
+                                       String transactionId, long sizeBytes, long expiryMs,
+                                       int subscriptionId) {
+        ContentValues values = new ContentValues();
+        values.put("message_type", QUARANTINE_TYPE_MMS);
+        values.put("sender", limit(sender == null ? "" : sender, 64));
+        values.put("body", "");
+        values.put("subject", limit(subject == null ? "" : subject, 500));
+        values.put("timestamp", timestamp > 0 ? timestamp : System.currentTimeMillis());
+        values.put("reason", reason == null ? "" : reason);
+        values.put("content_location",
+                limit(contentLocation == null ? "" : contentLocation, 4096));
+        values.put("transaction_id", limit(transactionId == null ? "" : transactionId, 128));
+        values.put("size_bytes", Math.max(0L, sizeBytes));
+        values.put("expiry_ms", Math.max(0L, expiryMs));
+        values.put("subscription_id", subscriptionId);
+        values.put("download_started_ms", 0L);
+        values.put("download_state", QUARANTINE_STATE_NONE);
+        values.put("download_error", "");
+        values.put("local_path", "");
+        values.put("summary", "");
+        values.put("created_at", System.currentTimeMillis());
+        return getWritableDatabase().insert("kid_sms_quarantine", null, values);
+    }
+
+    public List<KidQuarantineEntry> getKidQuarantineEntries() {
+        List<KidQuarantineEntry> result = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id, message_type, sender, body, subject, timestamp, reason, "
+                        + "content_location, transaction_id, size_bytes, expiry_ms, "
+                        + "subscription_id, download_started_ms, download_state, download_error, "
+                        + "local_path, summary, created_at "
+                        + "FROM kid_sms_quarantine ORDER BY timestamp DESC, id DESC", null);
+        try {
+            while (cursor.moveToNext()) result.add(readKidQuarantineEntry(cursor));
+        } finally {
+            cursor.close();
+        }
+        return result;
+    }
+
+    public KidQuarantineEntry getKidQuarantineEntry(long id) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT id, message_type, sender, body, subject, timestamp, reason, "
+                        + "content_location, transaction_id, size_bytes, expiry_ms, "
+                        + "subscription_id, download_started_ms, download_state, download_error, "
+                        + "local_path, summary, created_at "
+                        + "FROM kid_sms_quarantine WHERE id = ?", new String[]{String.valueOf(id)});
+        try {
+            return cursor.moveToFirst() ? readKidQuarantineEntry(cursor) : null;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public int countKidQuarantineEntries() {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM kid_sms_quarantine", null);
+        try {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public boolean updateKidQuarantineDownload(long id, String state, String error,
+                                               String localPath, String summary) {
+        if (state == null) return false;
+        ContentValues values = new ContentValues();
+        values.put("download_state", state);
+        values.put("download_error", error == null ? "" : limit(error, 500));
+        values.put("download_started_ms",
+                QUARANTINE_STATE_DOWNLOADING.equals(state) ? System.currentTimeMillis() : 0L);
+        if (localPath != null) values.put("local_path", limit(localPath, 1024));
+        if (summary != null) values.put("summary", limit(summary, 2000));
+        return getWritableDatabase().update("kid_sms_quarantine", values, "id = ?",
+                new String[]{String.valueOf(id)}) > 0;
+    }
+
+    public boolean deleteKidQuarantineEntry(long id) {
+        return getWritableDatabase().delete("kid_sms_quarantine", "id = ?",
+                new String[]{String.valueOf(id)}) > 0;
+    }
+
+    private static KidQuarantineEntry readKidQuarantineEntry(Cursor cursor) {
+        return new KidQuarantineEntry(cursor.getLong(0), cursor.getString(1),
+                cursor.getString(2), cursor.getString(3), cursor.getString(4),
+                cursor.getLong(5), cursor.getString(6), cursor.getString(7),
+                cursor.getString(8), cursor.getLong(9), cursor.getLong(10),
+                cursor.getInt(11), cursor.getLong(12), cursor.getString(13),
+                cursor.getString(14), cursor.getString(15), cursor.getString(16),
+                cursor.getLong(17));
+    }
+
+    private static String limit(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
 
