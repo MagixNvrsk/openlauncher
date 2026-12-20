@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.telephony.SmsManager;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -19,6 +18,9 @@ import android.widget.TextView;
 import com.benny.openlauncher.util.DatabaseHelper;
 import com.benny.openlauncher.util.KidsCommsUtils;
 import com.benny.openlauncher.util.KidsCommunicationPolicy;
+import com.benny.openlauncher.util.KidsDefaultSmsRole;
+import com.benny.openlauncher.util.KidsSmsSender;
+import com.benny.openlauncher.util.KidsTelephonyStore;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -29,6 +31,7 @@ import java.util.Locale;
 public final class KidsConversationActivity extends Activity {
     public static final String EXTRA_NUMBER = "com.benny.openlauncher.extra.CHILD_NUMBER";
     public static final String EXTRA_NAME = "com.benny.openlauncher.extra.CHILD_NAME";
+    public static final String EXTRA_DRAFT = "com.benny.openlauncher.extra.SMS_DRAFT";
     private static final int MAX_BODY_LENGTH = 1000;
 
     private DatabaseHelper database;
@@ -59,6 +62,15 @@ public final class KidsConversationActivity extends Activity {
                 ? phoneNumber : displayName;
         setContentView(createContent(label));
         renderMessages();
+        if (savedInstanceState == null && messageInput != null) {
+            String draft = getIntent() == null ? null
+                    : getIntent().getStringExtra(EXTRA_DRAFT);
+            if (draft != null && draft.length() > 0) {
+                if (draft.length() > MAX_BODY_LENGTH) draft = draft.substring(0, MAX_BODY_LENGTH);
+                messageInput.setText(draft);
+                messageInput.setSelection(messageInput.getText().length());
+            }
+        }
     }
 
     @Override
@@ -238,12 +250,14 @@ public final class KidsConversationActivity extends Activity {
             return;
         }
         try {
-            SmsManager smsManager = SmsManager.getDefault();
-            smsManager.sendTextMessage(phoneNumber, null, body, null, null);
-            String key = KidsCommunicationPolicy.conversationKey(phoneNumber);
             long now = System.currentTimeMillis();
+            KidsSmsSender.sendTextMessage(this, phoneNumber, body, now);
+            String key = KidsCommunicationPolicy.conversationKey(phoneNumber);
             database.saveKidSmsMessage(key, "out", body, now);
             database.logKidPhoneEvent("sms_outgoing", phoneNumber, now, "out");
+            if (KidsDefaultSmsRole.isHeld(this)) {
+                KidsTelephonyStore.insertSmsSent(this, phoneNumber, body, now);
+            }
             messageInput.setText("");
             if (statusMessage != null) statusMessage.setVisibility(View.GONE);
             renderMessages();
