@@ -11,6 +11,7 @@ import android.telephony.SmsMessage;
 import com.benny.openlauncher.util.DatabaseHelper;
 import com.benny.openlauncher.util.KidsCommsUtils;
 import com.benny.openlauncher.util.KidsCommunicationPolicy;
+import com.benny.openlauncher.util.KidsDefaultSmsRole;
 
 import java.util.List;
 
@@ -23,6 +24,8 @@ public final class KidsSmsReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (context == null || intent == null) return;
         if (!"android.provider.Telephony.SMS_RECEIVED".equals(intent.getAction())) return;
+        // While KidsHome is the default SMS app, SMS_DELIVER owns delivery and storage.
+        if (KidsDefaultSmsRole.isHeld(context)) return;
 
         DatabaseHelper database = null;
         try {
