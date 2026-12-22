@@ -1,6 +1,6 @@
 # KidsHome — Roadmap and risk register
 
-Status: updated 2026-12-20, based on `master` at `422ff70a` — the complete PR stack #22–#27 is merged and master CI is green.
+Status: updated 2026-12-22, based on `master` at `706a75dc` — the complete PR stack #22–#29 is merged and master CI is green (run #197).
 This file maps findings from the code audit to priorities and verification criteria. It does not replace [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md); when they disagree, the specification wins, and any scope reduction must be recorded there explicitly.
 
 Legend:
@@ -17,14 +17,22 @@ Legend:
 - Unit tests: 8 classes / 75 tests (`AppManagerTest`, `KidsTimeLimitPolicyTest`, `KidsQuotaScopeResolverTest`, `KidsCommunicationPolicyTest`, plus the default-SMS/MMS additions `KidsMmsPduTest`, `KidsSmsUriParserTest`, `KidsSmsDeliveryPolicyTest`, `KidsMmsQuarantinePolicyTest`). Total went from 4 classes / 34 tests to 8 classes / 75 tests with PR #27. No migration, PIN, wallpaper or instrumented tests yet.
 - Lint baseline: 33 pre-existing errors and 139 warnings, run with `abortOnError false`; the new default-SMS/Screen-Pinning files add no lint errors.
 - SQLite schema: version 5 (additive). v2 KidsHome tables, v3 extra-time requests/grants, v4 `kid_comm_settings` + `kid_sms_messages`, v5 `kid_sms_quarantine` (+ `kid_mms_push_state`/`kid_screen_pinning` SharedPreferences).
-- PR stack #23–#27 and the docs PR #22 were merged into `master` on 2026-12-20 (final merge commit `422ff70a`); post-merge master CI run #180 (`50651840677`) passed: debug APK build, 75 unit tests / 0 failures, Android Lint, artifact upload (`kidshome-baseline-180`, 6,082,836 bytes, expires 2027-01-03).
+- PR stack #23–#27, the docs PR #22 and roadmap refresh PRs #28/#29 were merged into `master` on 2026-12-20 (current `master` `706a75dc`); post-merge master CI run #197 (`50665475190`) passed: debug APK build, 75 unit tests / 0 failures, Android Lint, artifact upload (`kidshome-baseline-197`, 6,083,415 bytes, expires 2027-01-03). A debug APK was also built from `706a75dc` locally for device testing (see the test section below).
 - No release build, signing config, git tag or GitHub release; CI APK artifacts expire in 14 days.
 - Actions are enabled on the fork; CI triggers cover every `kids-home/**` branch. No feature is device-verified yet.
 - Branch cleanup pending (2026-12-20): 27 stale `kids-home/*` feature branches are listed for deletion below. Every branch is the head of a merged PR, so history stays reachable through the PR refs.
 
+## Test APK (built 2026-12-22)
+
+- Source: `master` at `706a75dc` (all PRs #22–#29 merged); task `assembleFlavorAtestDebug`.
+- Local file: `C:\Users\Magix\Desktop\KidsHome-test-706a75dc.apk` — 6,878,398 bytes (6.56 MiB), SHA-256 `AB7B91A077E2DAFC8AD7C133BE02C6CB9D3B42F303D9A7847B019B3F9FF9BDE0`.
+- Package/version: `com.benny.openlauncher.nightly.debug`, versionCode/versionName `261222`, label `OL Nightly`, minSdk 17 / targetSdk 29 / compileSdk 36. This is a debug-signed test build, not a release.
+- CI artifact for the same master commit: run #197 (`50665475190`), artifact `kidshome-baseline-197` (6,083,415 bytes, expires 2027-01-03).
+- Install with `adb install -r "C:\Users\Magix\Desktop\KidsHome-test-706a75dc.apk"` on a dedicated test device; follow the device-verification procedure below. No feature is device-verified yet.
+
 ## Merged PR stack (2026-12-20)
 
-All six PRs were merged into `master`; post-merge CI on master is green.
+All eight PRs were merged into `master`; post-merge CI on master is green.
 
 | Order | PR | Branch | Scope | Result |
 |---|---|---|---|---|
@@ -34,13 +42,15 @@ All six PRs were merged into `master`; post-merge CI on master is green.
 | 4 | #26 | `kids-home/default-sms-spec` | Docs-only: owner decisions and approved §12 plan (default SMS/MMS role + Screen Pinning) | Merged; CI runs 50473712388 / 50473708294 green |
 | 5 | #27 | `kids-home/default-sms-impl` | §12 implementation: default SMS/MMS handler role (API 21+) + Screen Pinning baseline, schema v5, 41 new tests, docs updated | Merged; runs 50605548369 / 50605888281 / 50605893389 green |
 | 6 | #22 | `kids-home/notification-docs-and-android-audit-roadmap` | Docs-only: PR #21 notification status + Android compatibility audit | Merged (merge commit `422ff70a`); master CI run #180 green |
+| 7 | #28 | `kids-home/roadmap-refresh` | Roadmap refresh: merged stack status, device verification procedure, branch cleanup list | Merged (merge commit `348fa0ee`); CI run 50664697435 green |
+| 8 | #29 | `kids-home/roadmap-refresh` | Roadmap: branch cleanup marked pending with the full branch list | Merged (merge commit `706a75dc`); master CI run #197 (`50665475190`) green |
 
-- [x] Merge the stack and keep `master` green (done 2026-12-20; final merge commit `422ff70a`; run #180).
+- [x] Merge the stack and keep `master` green (done 2026-12-20; current merge commit `706a75dc`; run #197).
 - [ ] Close/delete stale `kids-home/*` branches (planned; full list in the next section). Note: an automated cleanup attempt on 2026-12-20 moved each branch tip with a commit that removes `README.md`; deleting the branches discards it, while restoring the file from master repairs any branch that is kept.
 
 ## Branch cleanup list (2026-12-20)
 
-All PRs #1–#27 are verified merged; each branch below is the head of exactly one merged PR, so deleting it keeps history reachable through the PR refs. Delete after PR #28 merge, e.g. `git push origin --delete kids-home/<name>` or via the GitHub UI.
+All PRs #1–#29 are verified merged; each branch below is the head of exactly one merged PR, so deleting it keeps history reachable through the PR refs. PR #29 is merged; deletion is still pending, e.g. `git push origin --delete kids-home/<name>` or via the GitHub UI.
 
 | Branch (head commit before cleanup attempt) | PR |
 |---|---|
@@ -207,7 +217,7 @@ Phase F — Record and close:
 
 - [ ] **Dependency and repo hygiene** (Open)
   - Remove `jcenter()` and update the legacy Support Libraries/AndroidX decision.
-  - [x] Merge the open PR stack #22–#27 bottom-up (done 2026-12-20).
+  - [x] Merge the open PR stack #22–#29 bottom-up (done 2026-12-20; current master `706a75dc`).
   - [ ] Clean stale `kids-home/*` branches (planned; full list in the branch cleanup section).
   - Enable issues or link an external tracker.
   - Acceptance: clean build after repository refresh; branch list pruned.
