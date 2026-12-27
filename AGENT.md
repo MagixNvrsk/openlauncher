@@ -28,7 +28,7 @@
 - Детский экран показывает только exact package/activity из allowlist; новые и `not_configured` приложения скрыты; родительские настройки/группы/время/интернет/контакты/PIN защищены PIN.
 - Не открывать legacy-настройки/ящик приложений из детского экрана. Не добавлять `QUERY_ALL_PACKAGES`; `<queries>` — MAIN/LAUNCHER.
 - Локальная БД: аддитивные миграции без потери данных/layout; Android backup отключён.
-- Best-effort без Device Owner сохраняется; Device Owner усиливает контроль, но требует factory reset и ADB. Не обещать возможное: `MediaProjection` и Accessibility требуют действий на устройстве; один VPN одновременно; системные приложения исключены из VPN.
+- Best-effort без Device Owner сохраняется; Device Owner усиливает контроль, но требует factory reset и ADB. Не обещать невозможное: `MediaProjection` и Accessibility требуют действий на устройстве; один VPN одновременно; системные приложения исключены из VPN.
 - SMS/MMS: MMS через платформенные telephony API без app-level network; ограничения других SMS/звонковых приложений и экстренные вызовы не блокируются.
 - Текущая кодовая база до этапа 0: `minSdk 17`, Support Libraries 28.0.0, 75 unit-тестов в 8 классах, CI debug APK; device verification открыт. Не считать remote scope реализованным.
 
