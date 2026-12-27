@@ -9,7 +9,7 @@
 
 ## Latest owner decisions (2026-12-27)
 
-- **Сборка:** один APK KidsHome; `minSdk 29`, `compileSdk 36`, `targetSdk 29`; Java, без Kotlin/AndroidX, сторонних сетевых библиотек и SDK; сеть — `HttpURLConnection` + `org.json`. Старые цели minSdk 13/17 и targetSdk 35 заменены; удалить ветки API < 29.
+- **Сборка:** один APK KidsHome; `minSdk 29`, `compileSdk 36`, `targetSdk 29`; Java, без Kotlin/AndroidX в новом коде; для remote-контура — без сторонних сетевых библиотек и SDK, сеть только `HttpURLConnection` + `org.json`. Существующие сторонние UI-библиотеки baseline (Support Libraries 28.0.0, FastAdapter, Material Dialogs, ThreeTenABP и др.) сохраняются до отдельного решения об их замене. Старые цели minSdk 13/17 и targetSdk 35 заменены; удалить ветки API < 29.
 - **Онлайн:** `INTERNET` объявляется в едином APK, но онлайн-функции выключены по умолчанию. Глобальный `online_access_enabled=false`; per-app `internet_allowed=false`; включается только PIN родителя и системным VPN-разрешением.
 - **Блокировка сети:** локальный `KidsNetworkGuardService` (VpnService) блокирует все приложения без разрешения, включая неразрешённые (кроме системных исключений: SystemUI, телефон/SMS/MMS, Play Services, системные обновления, KidsHome, KidsHome Remote); пакеты отбрасываются без прокси/логирования. При неактивном/отозванном/конфликтном VPN запуск офлайн-приложений из KidsHome блокируется.
 - **Время:** `time_mode` = `not_configured` (скрыто, запуск запрещён), `unlimited`, `limited N`; новое и обновлённое приложение стартует `not_configured` и `internet_allowed=false`. `unlimited` отменяет индивидуальный и групповой дневной лимит; общий лимит устройства и расписания действуют. Групповые и общий лимиты сохраняются.

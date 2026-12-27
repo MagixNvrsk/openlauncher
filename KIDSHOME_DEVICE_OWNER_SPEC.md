@@ -47,7 +47,7 @@ adb shell dpm set-device-owner com.benny.openlauncher/.receivers.KidsDeviceAdmin
 
 ### 3.2. Будущая опция: QR/NFC provisioning
 
-Зафиксировано в документации как будущая возможность: `ACTION_PROVISION_MANAGED_DEVICE`, `EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME`, NFC-провижининг. В первой версии не реализуется; приложение остаётся без `INTERNET` для скачивания APK в процессе provisioning.
+Зафиксировано в документации как будущая возможность: `ACTION_PROVISION_MANAGED_DEVICE`, `EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME`, NFC-провижининг. В первой версии не реализуется; APK устанавливается вручную (sideload/ADB) до назначения Device Owner. Объявленный в едином APK `INTERNET` в provisioning не участвует: онлайн-функции выключены по умолчанию и разрешаются только родителем.
 
 ### 3.3. Пауза и деактивация
 
