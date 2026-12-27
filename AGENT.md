@@ -5,7 +5,7 @@
 - Продуктовая спецификация: [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md).
 - Утверждённый remote scope (2026-12-27): [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md) — авторитетен для VPN/интернета/DO/API/бота/админки; [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md).
 - При противоречии старых разделов с решениями 2026-12-27 действует TZ; обновляйте документы вместе с кодом.
-- Работать в ветках `kids-home/*`, открывать PR, мержить после зелёного CI. Различать implemented / CI-verified / device-verified; не заявлять неподтверждённое.
+- Работать в ветках `kids-home/*`, открывать PR. **Правило владельца (2026-12-27):** как только CI зелёный — сразу мержить все готовые PR (все открытые зелёные PR мержатся сразу, не дожидаясь отдельной команды), ветку после мержа удалять. Различать implemented / CI-verified / device-verified; не заявлять неподтверждённое.
 
 ## Latest owner decisions (2026-12-27)
 
@@ -37,6 +37,7 @@
 1. Прочитать исходники, тесты и актуальные документы; для remote scope — TZ.
 2. Небольшое изменение в ветке `kids-home/*`, PR.
 3. Прогнать CI, исправить compile/tests/lint.
-4. Обновлять `KIDSHOME_SPEC.md`, `KIDSHOME_REMOTE_TZ.md`/`FEATURES`, `ROADMAP.md`, `AGENT.md`, `ARCHITECTURE.md`, `README.md` при изменении поведения/статуса.
-5. Добавлять unit-тесты для чистой логики и миграций; device-only помечать непроверенным до матрицы.
-6. В отчёте указывать PR/commit/CI и ограничения; не заявлять о завершённости без доказательств.
+4. Как только CI зелёный — сразу мержить PR (все открытые зелёные PR мержатся сразу, без ожидания отдельной команды) и удалять ветку; при красном CI — исправить и повторить.
+5. Обновлять `KIDSHOME_SPEC.md`, `KIDSHOME_REMOTE_TZ.md`/`FEATURES`, `ROADMAP.md`, `AGENT.md`, `ARCHITECTURE.md`, `README.md` при изменении поведения/статуса.
+6. Добавлять unit-тесты для чистой логики и миграций; device-only помечать непроверенным до матрицы.
+7. В отчёте указывать PR/commit/CI и ограничения; не заявлять о завершённости без доказательств.
