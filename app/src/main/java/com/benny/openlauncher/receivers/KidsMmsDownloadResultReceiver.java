@@ -81,12 +81,10 @@ public final class KidsMmsDownloadResultReceiver extends BroadcastReceiver {
         try {
             int resultCode = getResultCode();
             int httpStatus = 0;
-            if (Build.VERSION.SDK_INT >= 22) {
-                try {
-                    int status = intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0);
-                    if (status > 0) httpStatus = status;
-                } catch (RuntimeException ignored) { }
-            }
+            try {
+                int status = intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0);
+                if (status > 0) httpStatus = status;
+            } catch (RuntimeException ignored) { }
 
             KidsMmsPdu.Message message = null;
             if (resultCode == Activity.RESULT_OK) {

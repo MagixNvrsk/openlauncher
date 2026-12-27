@@ -30,7 +30,7 @@
 - Локальная БД: аддитивные миграции без потери данных/layout; Android backup отключён.
 - Best-effort без Device Owner сохраняется; Device Owner усиливает контроль, но требует factory reset и ADB. Не обещать невозможное: `MediaProjection` и Accessibility требуют действий на устройстве; один VPN одновременно; системные приложения исключены из VPN.
 - SMS/MMS: MMS через платформенные telephony API без app-level network; ограничения других SMS/звонковых приложений и экстренные вызовы не блокируются.
-- Текущая кодовая база до этапа 0: `minSdk 17`, Support Libraries 28.0.0, 75 unit-тестов в 8 классах, CI debug APK; device verification открыт. Не считать remote scope реализованным.
+- Текущая кодовая база (ветка `kids-home/stage0-minsdk29`, этап 0): `minSdk 29`; ветки API < 29 удалены в коде KidsHome (сервис, утилиты, приёмники, UI), bool-ресурсы ролей убраны; унаследованный код OpenLauncher/opoc — отдельной очисткой; Support Libraries 28.0.0, 75 unit-тестов в 8 классах, CI debug APK; device verification открыт. Не считать remote scope реализованным.
 
 ## Required workflow
 

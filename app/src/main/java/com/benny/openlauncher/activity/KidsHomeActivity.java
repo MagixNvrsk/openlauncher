@@ -93,10 +93,8 @@ public final class KidsHomeActivity extends Activity {
             approvedApps.clear();
             loadApprovedApps();
             setContentView(createContent());
-            if (Build.VERSION.SDK_INT < 21 || KidsUsageTrackingService.hasUsageAccess(this)) {
-                Intent tracking = new Intent(this, KidsUsageTrackingService.class);
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(tracking);
-                else startService(tracking);
+            if (KidsUsageTrackingService.hasUsageAccess(this)) {
+                startForegroundService(new Intent(this, KidsUsageTrackingService.class));
             }
             updateScreenPinning();
         }
@@ -105,8 +103,7 @@ public final class KidsHomeActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && pinSessionActive && Build.VERSION.SDK_INT >= 21
-                && !KidsScreenPinning.isPinned(this)) {
+        if (hasFocus && pinSessionActive && !KidsScreenPinning.isPinned(this)) {
             pinSessionActive = false;
             // A system unpin returns to unpinned KidsHome; do not immediately re-pin on the
             // next resume while the child stays on this screen.
@@ -507,36 +504,22 @@ public final class KidsHomeActivity extends Activity {
 
     private void requestHomeRole() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
-                if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)
-                        && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
-                    startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME),
-                            HOME_ROLE_REQUEST);
-                    return;
-                }
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)
+                    && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
+                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME),
+                        HOME_ROLE_REQUEST);
+                return;
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
-            } else {
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
-            }
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         } catch (RuntimeException ignored) {
             startActivity(new Intent(Settings.ACTION_SETTINGS));
         }
     }
 
-    // ---- Screen Pinning (built-in lock task, API 21+) ----
+    // ---- Screen Pinning (built-in lock task, minSdk 29+) ----
 
     private void updateScreenPinning() {
-        if (Build.VERSION.SDK_INT < 21) {
-            if (KidsScreenPinning.consumePinRequest(this)) {
-                Toast.makeText(this,
-                        "Закрепление экрана доступно на Android 5.0 и новее.",
-                        Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
         boolean request = KidsScreenPinning.consumePinRequest(this);
         boolean pinned = KidsScreenPinning.isPinned(this);
         if (pinned) {
@@ -631,7 +614,7 @@ public final class KidsHomeActivity extends Activity {
     }
 
     private void exitPinningAndOpenParent() {
-        if (Build.VERSION.SDK_INT >= 21 && KidsScreenPinning.isPinned(this)) {
+        if (KidsScreenPinning.isPinned(this)) {
             KidsScreenPinning.markParentUnlock(this);
             KidsScreenPinning.stopPinSafely(this);
             pinSessionActive = false;

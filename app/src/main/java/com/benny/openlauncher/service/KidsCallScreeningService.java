@@ -1,8 +1,6 @@
 package com.benny.openlauncher.service;
 
-import android.annotation.TargetApi;
 import android.net.Uri;
-import android.os.Build;
 import android.telecom.Call;
 import android.telecom.CallScreeningService;
 
@@ -11,17 +9,16 @@ import com.benny.openlauncher.util.KidsCommsUtils;
 import com.benny.openlauncher.util.KidsCommunicationPolicy;
 
 /**
- * API 24+ optional call screening: rejects/silences incoming calls from numbers
+ * Optional call screening (minSdk 29+): rejects/silences incoming calls from numbers
  * disallowed by the parent policy when Android has granted KidsHome the
- * call-screening role/default.
+ * call-screening role.
  */
-@TargetApi(24)
 public final class KidsCallScreeningService extends CallScreeningService {
     @Override
     public void onScreenCall(Call.Details callDetails) {
-        // API 29+ also reports outgoing calls here. respondToCall is ignored for
+        // The platform also reports outgoing calls here. respondToCall is ignored for
         // them, so forward an allow response without mislabelling the event.
-        if (Build.VERSION.SDK_INT >= 29 && callDetails != null
+        if (callDetails != null
                 && callDetails.getCallDirection() != Call.Details.DIRECTION_INCOMING) {
             respondToCall(callDetails, new CallScreeningService.CallResponse.Builder().build());
             return;

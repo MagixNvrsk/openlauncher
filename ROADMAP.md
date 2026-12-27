@@ -1,6 +1,6 @@
 # KidsHome — Roadmap and risk register
 
-**Статус:** обновлено 2026-12-27. Код на `master` — базовая версия 2026-12-20 (`minSdk 17`, без `INTERNET`); remote scope утверждён, но не реализован. Документы: [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md).
+**Статус:** обновлено 2026-12-27. Этап 0 выполнен в ветке `kids-home/stage0-minsdk29`: `minSdk 29`; ветки API < 29 удалены в коде KidsHome (сервис, утилиты, приёмники, UI), bool-ресурсы ролей убраны; унаследованный код OpenLauncher/opoc — отдельной очисткой; remote scope (этапы 1–10) не реализован. Документы: [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md).
 
 Легенда: **Implemented** — код/сборка; **CI-verified** — GitHub Actions; **Device-verified** — проверено на устройстве; **Open** — не сделано; **Future** — зафиксировано, не реализуется.
 
@@ -15,11 +15,11 @@
 - KidsHome Remote — отдельный AGPL-3.0 APK на RustDesk с VDS-сервером.
 - Доступ к приватным данным: не передавать PIN, SMS, контакты, звонки, экран, трафик.
 
-## 2. Этапы реализации (Open)
+## 2. Этапы реализации (этап 0 — Implemented/CI-verified; этапы 1–10 — Open)
 
 | Этап | Работы | Оценка |
 |---|---|---:|
-| 0 | Спецификация/документация, `minSdk 29`, удаление API < 29 legacy | 1–2 дня |
+| 0 | **Выполнено (ветка `kids-home/stage0-minsdk29`):** `version_minSdk = 29`; удалены ветки API < 29 в коде KidsHome (сервис, утилиты, приёмники, UI); убраны bool-ресурсы ролей (манифест без `@bool`); унаследованный код OpenLauncher/opoc — отдельной очисткой; документация обновлена | 1–2 дня |
 | 1 | Прототип VPN и Device Owner на реальном чистом устройстве | 3–5 дней |
 | 2 | Локальная БД/SQLite: `internet_allowed`, `time_mode`, `online_access_enabled`, интервал синхронизации; скрытие `not_configured` | 6–8 дней |
 | 3 | Родительский UI (PIN): интернет/время, VPN-разрешение/статус, запрет запуска при неактивном VPN | 5–7 дней |
@@ -35,7 +35,7 @@
 
 ## 3. Базовая версия (2026-12-20, Implemented/CI-verified)
 
-- Java-only, Gradle 8.13/AGP 8.11.2, `compileSdk 36`, `targetSdk 29`, `minSdk 17`, Support Libraries 28.0.0.
+- Java-only, Gradle 8.13/AGP 8.11.2, `compileSdk 36`, `targetSdk 29`, `minSdk 29` (этап 0; ранее 17), Support Libraries 28.0.0.
 - 75 unit-тестов в 8 классах; CI собирает debug APK и lint (`abortOnError false`, 33 старых lint error/139 warnings); device verification не выполнена.
 - SQLite schema v5 (аддитивно): KidsHome-таблицы, доп. время, comm settings/SMS, quarantine. Android backup отключён.
 - Реализовано: HOME-лаунчер/allowlist/группы/PIN; лимиты/расписания/доп.время/статистика; звонки/SMS/MMS, default SMS role, CallScreeningService; Screen Pinning baseline; обои.

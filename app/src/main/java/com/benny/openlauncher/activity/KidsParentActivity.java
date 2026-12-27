@@ -459,7 +459,6 @@ public final class KidsParentActivity extends Activity {
     }
 
     private boolean areNotificationsEnabled() {
-        if (Build.VERSION.SDK_INT < 24) return true;
         NotificationManager manager =
                 (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         return manager != null && manager.areNotificationsEnabled();
@@ -471,14 +470,8 @@ public final class KidsParentActivity extends Activity {
      * With targetSdk 29 Android may control the first permission prompt timing.
      */
     private void openNotificationSettings() {
-        Intent intent;
-        if (Build.VERSION.SDK_INT >= 26) {
-            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-        } else {
-            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            intent.setData(Uri.fromParts("package", getPackageName(), null));
-        }
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
         try {
             startActivity(intent);
         } catch (RuntimeException e) {
@@ -606,9 +599,8 @@ public final class KidsParentActivity extends Activity {
 
             int approvedCount = database.getKidAllowedAppComponents().size();
             int contactsCount = database.getKidAllowedContacts().size();
-            String usageStatus = Build.VERSION.SDK_INT >= 21
-                    ? (KidsUsageTrackingService.hasUsageAccess(this) ? "разрешён" : "ещё не разрешён")
-                    : "совместимый режим Android";
+            String usageStatus = KidsUsageTrackingService.hasUsageAccess(this)
+                    ? "разрешён" : "ещё не разрешён";
             String notificationsStatus = areNotificationsEnabled() ? "включены" : "выключены";
             TextView setupSummary = new TextView(this);
             setupSummary.setText("1. PIN родителя создан.\n"
@@ -680,17 +672,14 @@ public final class KidsParentActivity extends Activity {
         });
 
         Button usageAccess = new Button(this);
-        usageAccess.setText(Build.VERSION.SDK_INT >= 21
-                ? (KidsUsageTrackingService.hasUsageAccess(this)
-                    ? "Учёт времени: разрешён" : "Разрешить учёт времени")
-                : "Учёт времени: совместимый режим");
+        usageAccess.setText(KidsUsageTrackingService.hasUsageAccess(this)
+                ? "Учёт времени: разрешён" : "Разрешить учёт времени");
         usageAccess.setTextSize(15);
         root.addView(usageAccess, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         usageAccess.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                if (Build.VERSION.SDK_INT >= 21
-                        && !KidsUsageTrackingService.hasUsageAccess(KidsParentActivity.this)) {
+                if (!KidsUsageTrackingService.hasUsageAccess(KidsParentActivity.this)) {
                     new AlertDialog.Builder(KidsParentActivity.this)
                             .setTitle("Доступ к статистике")
                             .setMessage("Для подсчёта времени Android должен разрешить KidsHome доступ к статистике использования приложений. Данные остаются на устройстве.")
@@ -710,11 +699,9 @@ public final class KidsParentActivity extends Activity {
         });
 
         Button notificationSettings = new Button(this);
-        notificationSettings.setText(Build.VERSION.SDK_INT >= 24
-                ? (areNotificationsEnabled()
-                    ? "Уведомления: разрешены — настройки"
-                    : "Уведомления: отключены — включить")
-                : "Настройки приложения");
+        notificationSettings.setText(areNotificationsEnabled()
+                ? "Уведомления: разрешены — настройки"
+                : "Уведомления: отключены — включить");
         notificationSettings.setTextSize(15);
         root.addView(notificationSettings, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
@@ -857,8 +844,7 @@ public final class KidsParentActivity extends Activity {
     // ---- First-run setup requirements (Usage Access + notifications) ----
 
     private void tryFinishSetup() {
-        if (Build.VERSION.SDK_INT >= 21
-                && !KidsUsageTrackingService.hasUsageAccess(this)) {
+        if (!KidsUsageTrackingService.hasUsageAccess(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Нужен доступ к статистике")
                     .setMessage("Без доступа к статистике использования ограничения времени "
@@ -1501,11 +1487,8 @@ public final class KidsParentActivity extends Activity {
             return;
         }
         if (requestCode == REQUEST_SCREENING_ROLE) {
-            boolean held = false;
-            if (Build.VERSION.SDK_INT >= 29) {
-                RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
-                held = roles != null && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
-            }
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            boolean held = roles != null && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
             Toast.makeText(this, held
                             ? "KidsHome назначен приложением фильтрации звонков."
                             : "Роль фильтрации звонков не выдана. Входящие звонки не блокируются.",
@@ -1681,8 +1664,7 @@ public final class KidsParentActivity extends Activity {
                 .setMessage(explanation)
                 .setPositiveButton("Разрешить", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        if (Build.VERSION.SDK_INT >= 23
-                                && !allPermissionsGranted(permissions)) {
+                        if (!allPermissionsGranted(permissions)) {
                             requestPermissions(permissions, requestCode);
                         } else {
                             applyPermissionResult(requestCode,
@@ -1802,73 +1784,52 @@ public final class KidsParentActivity extends Activity {
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle("Входящие звонки (CallScreeningService)")
                 .setNegativeButton("Закрыть", null);
-        if (Build.VERSION.SDK_INT < 24) {
-            builder.setMessage("На Android 4.2–6.0 (API 17–23) CallScreeningService недоступен: "
-                    + "входящие звонки с запрещённых номеров не блокируются системой. "
-                    + "Внутренние экраны KidsHome и ограничения исходящих звонков/SMS "
-                    + "при этом работают.")
-                    .setPositiveButton("Понятно", null);
-        } else if (Build.VERSION.SDK_INT < 29) {
-            builder.setMessage("На Android 7.0–9 (API 24–28) CallScreeningService может "
-                    + "использовать только приложение-телефон по умолчанию; сторонний "
-                    + "лаунчер не может быть выбран фильтром входящих звонков. Входящие "
-                    + "звонки с запрещённых номеров на этих версиях не блокируются. "
-                    + "Фильтрация входящих доступна на Android 10+ после выдачи роли "
-                    + "«фильтрация звонков».")
-                    .setPositiveButton("Понятно", null);
-        } else {
-            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
-            boolean available = roles != null
-                    && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING);
-            boolean held = available && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
-            String status = held ? "Сейчас KidsHome назначен приложением фильтрации звонков."
-                    : (available ? "Роль фильтрации звонков пока не выдана."
-                    : "На этом устройстве роль фильтрации звонков недоступна.");
-            builder.setMessage(status + "\n\nКогда роль выдана, KidsHome отклоняет и скрывает "
-                            + "входящие с номерами, запрещёнными текущим режимом "
-                            + "(«только разрешённые» или «все, кроме запрещённых»). "
-                            + "Экстренные вызовы и входящие на устройстве без роли не контролируются.")
-                    .setPositiveButton(held ? "Открыть настройки" : "Настроить",
-                            new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface dialog, int which) {
-                                    requestCallScreeningRole();
-                                }
-                            });
-        }
+        RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+        boolean available = roles != null
+                && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING);
+        boolean held = available && roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING);
+        String status = held ? "Сейчас KidsHome назначен приложением фильтрации звонков."
+                : (available ? "Роль фильтрации звонков пока не выдана."
+                : "На этом устройстве роль фильтрации звонков недоступна.");
+        builder.setMessage(status + "\n\nКогда роль выдана, KidsHome отклоняет и скрывает "
+                        + "входящие с номерами, запрещёнными текущим режимом "
+                        + "(«только разрешённые» или «все, кроме запрещённых»). "
+                        + "Экстренные вызовы и входящие на устройстве без роли не контролируются.")
+                .setPositiveButton(held ? "Открыть настройки" : "Настроить",
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                requestCallScreeningRole();
+                            }
+                        });
         builder.show();
     }
 
     private void requestCallScreeningRole() {
-        if (Build.VERSION.SDK_INT >= 29) {
-            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
-            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
-                if (roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
-                    openCallScreeningSettings();
-                    return;
-                }
-                try {
-                    startActivityForResult(
-                            roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING),
-                            REQUEST_SCREENING_ROLE);
-                    return;
-                } catch (RuntimeException ignored) { }
+        RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+        if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+            if (roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                openCallScreeningSettings();
+                return;
             }
+            try {
+                startActivityForResult(
+                        roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING),
+                        REQUEST_SCREENING_ROLE);
+                return;
+            } catch (RuntimeException ignored) { }
         }
         openCallScreeningSettings();
     }
 
     private void openCallScreeningSettings() {
-        Intent intent = null;
-        if (Build.VERSION.SDK_INT >= 24) {
-            try {
-                intent = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
-            } catch (RuntimeException ignored) { }
+        Intent intent;
+        try {
+            intent = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+        } catch (RuntimeException ignored) {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.fromParts("package", getPackageName(), null));
         }
         try {
-            if (intent == null) {
-                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                intent.setData(Uri.fromParts("package", getPackageName(), null));
-            }
             startActivity(intent);
         } catch (RuntimeException error) {
             try {
@@ -2006,14 +1967,8 @@ public final class KidsParentActivity extends Activity {
                         + "отказаться, входящие сообщения не будут приниматься.")
                 .setPositiveButton("Разрешить", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        if (Build.VERSION.SDK_INT >= 23) {
-                            requestPermissions(missing.toArray(new String[missing.size()]),
-                                    REQUEST_DEFAULT_SMS_PERMISSIONS);
-                        } else {
-                            applyPermissionResult(REQUEST_DEFAULT_SMS_PERMISSIONS,
-                                    KidsDefaultSmsRole.missingPermissions(
-                                            KidsParentActivity.this).isEmpty());
-                        }
+                        requestPermissions(missing.toArray(new String[missing.size()]),
+                                REQUEST_DEFAULT_SMS_PERMISSIONS);
                     }
                 })
                 .setNegativeButton("Не сейчас", new DialogInterface.OnClickListener() {
@@ -2288,30 +2243,6 @@ public final class KidsParentActivity extends Activity {
     }
 
     private void showSecurityGuidance() {
-        if (Build.VERSION.SDK_INT < 21) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Безопасность и закрепление экрана")
-                    .setMessage("На Android 4.2–4.4 (API 17–20) встроенное закрепление экрана "
-                            + "(Screen Pinning) недоступно. KidsHome остаётся лаунчером с "
-                            + "добросовестным (best-effort) ограничением: он не заменяет "
-                            + "Device Owner/DPC и не может надёжно скрыть системные настройки, "
-                            + "другие приложения или экстренные вызовы.\n\n"
-                            + "Для ограничений времени обязательно включите уведомления "
-                            + "и доступ к статистике использования.")
-                    .setPositiveButton("Настройки безопасности", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
-                            openSecuritySettings();
-                        }
-                    })
-                    .setNeutralButton("Уведомления", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
-                            openNotificationSettings();
-                        }
-                    })
-                    .setNegativeButton("Закрыть", null)
-                    .show();
-            return;
-        }
         final boolean pinned = KidsScreenPinning.isPinned(this);
         final boolean autoPin = KidsScreenPinning.isAutoPinEnabled(this);
         final boolean secure = KidsScreenPinning.isDeviceSecure(this);
@@ -2363,12 +2294,6 @@ public final class KidsParentActivity extends Activity {
     }
 
     private void confirmPinKidsHome() {
-        if (Build.VERSION.SDK_INT < 21) {
-            Toast.makeText(this,
-                    "Закрепление экрана доступно на Android 5.0 и новее.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
         String message = "Перед закреплением включите в настройках безопасности Android "
                 + "«Закрепление экрана» и «Спрашивать PIN перед снятием закрепления». Для этого "
                 + "на устройстве должна быть блокировка экрана (PIN, графический ключ или пароль).\n\n"

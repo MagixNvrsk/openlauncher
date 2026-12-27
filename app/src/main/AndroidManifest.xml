@@ -117,7 +117,6 @@
         </receiver>
         <receiver
             android:name="com.benny.openlauncher.receivers.KidsSmsDeliverReceiver"
-            android:enabled="@bool/kids_default_sms_available"
             android:exported="true"
             android:permission="android.permission.BROADCAST_SMS">
             <intent-filter>
@@ -126,7 +125,6 @@
         </receiver>
         <receiver
             android:name="com.benny.openlauncher.receivers.KidsWapPushDeliverReceiver"
-            android:enabled="@bool/kids_default_sms_available"
             android:exported="true"
             android:permission="android.permission.BROADCAST_WAP_PUSH">
             <intent-filter>
@@ -136,14 +134,12 @@
         </receiver>
         <receiver
             android:name="com.benny.openlauncher.receivers.KidsMmsDownloadResultReceiver"
-            android:enabled="@bool/kids_default_sms_available"
             android:exported="false" />
         <receiver
             android:name="com.benny.openlauncher.receivers.KidsSmsStatusReceiver"
             android:exported="false" />
         <activity
             android:name="com.benny.openlauncher.activity.KidsSendToActivity"
-            android:enabled="@bool/kids_default_sms_available"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="Сообщения KidsHome"
@@ -159,7 +155,6 @@
         </activity>
         <service
             android:name="com.benny.openlauncher.service.KidsRespondViaMessageService"
-            android:enabled="@bool/kids_default_sms_available"
             android:exported="true"
             android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
             <intent-filter>
@@ -173,7 +168,6 @@
         </service>
         <service
             android:name="com.benny.openlauncher.service.KidsCallScreeningService"
-            android:enabled="@bool/kids_call_screening_available"
             android:exported="true"
             android:permission="android.permission.BIND_SCREENING_SERVICE">
             <intent-filter>

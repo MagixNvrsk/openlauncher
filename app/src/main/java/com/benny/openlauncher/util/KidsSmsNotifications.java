@@ -27,7 +27,6 @@ public final class KidsSmsNotifications {
 
     public static boolean areNotificationsEnabled(Context context) {
         if (context == null) return false;
-        if (Build.VERSION.SDK_INT < 24) return true;
         try {
             NotificationManager manager = (NotificationManager) context.getSystemService(
                     Context.NOTIFICATION_SERVICE);
@@ -116,8 +115,7 @@ public final class KidsSmsNotifications {
                 requestCode = 999;
             }
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
             PendingIntent contentIntent;
             try {
                 contentIntent = PendingIntent.getActivity(context, requestCode, open, flags);
@@ -132,10 +130,8 @@ public final class KidsSmsNotifications {
                             ? "Мультимедиа-сообщение от разрешённого контакта. Откройте KidsHome."
                             : "Сообщение от разрешённого контакта. Откройте KidsHome, чтобы прочитать.")
                     .setContentIntent(contentIntent)
-                    .setAutoCancel(true);
-            if (Build.VERSION.SDK_INT >= 21) {
-                builder.setCategory(Notification.CATEGORY_MESSAGE);
-            }
+                    .setAutoCancel(true)
+                    .setCategory(Notification.CATEGORY_MESSAGE);
             notifySafely(manager, nextId(), builder.build());
         } catch (RuntimeException ignored) { }
     }
@@ -145,14 +141,10 @@ public final class KidsSmsNotifications {
     }
 
     private static Notification.Builder newBuilder(Context context) {
-        if (Build.VERSION.SDK_INT >= 26) {
-            return new Notification.Builder(context, CHANNEL_ID);
-        }
-        return new Notification.Builder(context);
+        return new Notification.Builder(context, CHANNEL_ID);
     }
 
     private static void ensureChannel(Context context) {
-        if (Build.VERSION.SDK_INT < 26) return;
         try {
             NotificationManager manager = notificationManager(context);
             if (manager == null) return;
