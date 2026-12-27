@@ -9,7 +9,7 @@
 
 ## Latest owner decisions (2026-12-27)
 
-- **Сборка:** один APK KidsHome; `minSdk 29`, `compileSdk 36`, `targetSdk 29`; Java, без Kotlin/AndroidX, сторонних сетевых библиотек и SDK; сеть — `HttpURLConnection` + `org.json`. Старые цели minSdk 13/17 и targetSdk 35 заменены; удалить ветки API < 29.
+- **Сборка:** один APK KidsHome; `minSdk 29`, `compileSdk 36`, `targetSdk 29`; Java, без Kotlin/AndroidX в новом коде; для remote-контура — без сторонних сетевых библиотек и SDK, сеть только `HttpURLConnection` + `org.json`. Существующие сторонние UI-библиотеки baseline (Support Libraries 28.0.0, FastAdapter, Material Dialogs, ThreeTenABP и др.) сохраняются до отдельного решения об их замене. Старые цели minSdk 13/17 и targetSdk 35 заменены; удалить ветки API < 29.
 - **Онлайн:** `INTERNET` объявляется в едином APK, но онлайн-функции выключены по умолчанию. Глобальный `online_access_enabled=false`; per-app `internet_allowed=false`; включается только PIN родителя и системным VPN-разрешением.
 - **Блокировка сети:** локальный `KidsNetworkGuardService` (VpnService) блокирует все приложения без разрешения, включая неразрешённые (кроме системных исключений: SystemUI, телефон/SMS/MMS, Play Services, системные обновления, KidsHome, KidsHome Remote); пакеты отбрасываются без прокси/логирования. При неактивном/отозванном/конфликтном VPN запуск офлайн-приложений из KidsHome блокируется.
 - **Время:** `time_mode` = `not_configured` (скрыто, запуск запрещён), `unlimited`, `limited N`; новое и обновлённое приложение стартует `not_configured` и `internet_allowed=false`. `unlimited` отменяет индивидуальный и групповой дневной лимит; общий лимит устройства и расписания действуют. Групповые и общий лимиты сохраняются.
@@ -28,7 +28,7 @@
 - Детский экран показывает только exact package/activity из allowlist; новые и `not_configured` приложения скрыты; родительские настройки/группы/время/интернет/контакты/PIN защищены PIN.
 - Не открывать legacy-настройки/ящик приложений из детского экрана. Не добавлять `QUERY_ALL_PACKAGES`; `<queries>` — MAIN/LAUNCHER.
 - Локальная БД: аддитивные миграции без потери данных/layout; Android backup отключён.
-- Best-effort без Device Owner сохраняется; Device Owner усиливает контроль, но требует factory reset и ADB. Не обещать невозможное: `MediaProjection` и Accessibility требуют действий на устройстве; один VPN одновременно; системные приложения исключены из VPN.
+- Best-effort без Device Owner сохраняется; Device Owner усиливает контроль, но требует factory reset и ADB. Не обещать возможное: `MediaProjection` и Accessibility требуют действий на устройстве; один VPN одновременно; системные приложения исключены из VPN.
 - SMS/MMS: MMS через платформенные telephony API без app-level network; ограничения других SMS/звонковых приложений и экстренные вызовы не блокируются.
 - Текущая кодовая база до этапа 0: `minSdk 17`, Support Libraries 28.0.0, 75 unit-тестов в 8 классах, CI debug APK; device verification открыт. Не считать remote scope реализованным.
 
