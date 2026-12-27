@@ -8,7 +8,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 
 /**
- * Thin wrapper around the built-in Screen Pinning / lock-task APIs (API 21+). This is a
+ * Thin wrapper around the built-in Screen Pinning / lock-task APIs (minSdk 29+). This is a
  * best-effort barrier only: KidsHome is neither a Device Owner nor allowlisted for lock task, so
  * {@code startLockTask()} enters user-initiated screen pinning. The system controls unpinning
  * (hold Back + Overview, optionally asking for the device credential); emergency calls are never
@@ -23,7 +23,7 @@ public final class KidsScreenPinning {
     private KidsScreenPinning() { }
 
     public static boolean isSupported() {
-        return Build.VERSION.SDK_INT >= 21;
+        return true;
     }
 
     public static boolean isAutoPinEnabled(Context context) {
@@ -87,23 +87,19 @@ public final class KidsScreenPinning {
     }
 
     public static boolean isPinned(Context context) {
-        if (context == null || Build.VERSION.SDK_INT < 21) return false;
+        if (context == null) return false;
         try {
             ActivityManager manager = (ActivityManager) context.getSystemService(
                     Context.ACTIVITY_SERVICE);
             if (manager == null) return false;
-            if (Build.VERSION.SDK_INT >= 23) {
-                return manager.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
-            }
-            //noinspection deprecation
-            return manager.isInLockTaskMode();
+            return manager.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
         } catch (RuntimeException ignored) {
             return false;
         }
     }
 
     public static boolean startPinSafely(Activity activity) {
-        if (activity == null || Build.VERSION.SDK_INT < 21) return false;
+        if (activity == null) return false;
         try {
             if (isPinned(activity)) return true;
             activity.startLockTask();
@@ -114,7 +110,7 @@ public final class KidsScreenPinning {
     }
 
     public static void stopPinSafely(Activity activity) {
-        if (activity == null || Build.VERSION.SDK_INT < 21) return;
+        if (activity == null) return;
         try {
             if (isPinned(activity)) activity.stopLockTask();
         } catch (RuntimeException ignored) { }
@@ -127,9 +123,7 @@ public final class KidsScreenPinning {
             KeyguardManager keyguard = (KeyguardManager) context.getSystemService(
                     Context.KEYGUARD_SERVICE);
             if (keyguard == null) return false;
-            if (Build.VERSION.SDK_INT >= 23) return keyguard.isDeviceSecure();
-            //noinspection deprecation
-            return keyguard.isKeyguardSecure();
+            return keyguard.isDeviceSecure();
         } catch (RuntimeException ignored) {
             return false;
         }
