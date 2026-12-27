@@ -11,7 +11,7 @@ KidsHome — полноценная замена домашнего экрана
 
 ## 2. Платформа и совместимость
 
-- **`minSdk 29` (Android 10), `compileSdk 36`, `targetSdk 29`**, один Java APK; legacy API 13–28 ветки удаляются на этапе 0.
+- **`minSdk 29` (Android 10), `compileSdk 36`, `targetSdk 29`**, один Java APK; legacy-ветки API < 29 удалены в коде KidsHome на этапе 0 (унаследованный код OpenLauncher/opoc — отдельная очистка).
 - Предпочтительны платформенные API; без Kotlin/AndroidX и сторонних сетевых библиотек (`HttpURLConnection` + `org.json`).
 - API 29+: UsageStatsManager, RoleManager, CallScreeningService, VpnService, JobScheduler, `setAlwaysOnVpnPackage`, `setLockTaskFeatures`.
 - `<queries>` только MAIN/LAUNCHER; `QUERY_ALL_PACKAGES` запрещён. `targetSdk` остаётся 29; повышение до 35/36 — будущая опция.
@@ -43,7 +43,7 @@ SQLite (аддитивные миграции, текущая v5 + новая д
 - Внутренние экраны звонков/SMS/переписки (не экспортируются, вне Recents). Родитель включает функцию, режим allowlist/blocklist, контакты, dial pad (по умолчанию выкл.), импорт контактов (`READ_CONTACTS` после объяснения).
 - Исходящие вызовы — `ACTION_CALL` только для разрешённых; SMS — `SmsManager` только разрешённым. Запрещённые номера — понятный экран/диалог. Ошибки отсутствия SIM/прав обрабатываются.
 - Входящие SMS/MMS: фильтрация по отправителю; заблокированные — только в parent-only quarantine; разрешённые — локально + в системный провайдер (в default SMS mode). MMS принимается через платформенные telephony API без app-level network; отправка MMS не поддерживается (сообщение «Отправка MMS не поддерживается»).
-- Роль SMS/MMS по умолчанию (API 29+ после minSdk 29): запрос роли до runtime-прав; `SMS_DELIVER`/`WAP_PUSH_DELIVER`; pass-through всех входящих при выключенных SMS/входящих; потеря роли — остановка обработки без потери локальных переписок.
+- Роль SMS/MMS по умолчанию (minSdk 29): запрос роли до runtime-прав; `SMS_DELIVER`/`WAP_PUSH_DELIVER`; pass-through всех входящих при выключенных SMS/входящих; потеря роли — остановка обработки без потери локальных переписок.
 - `CallScreeningService` (API 29+ после `ROLE_CALL_SCREENING`) отклоняет заблокированные входящие; fail-open; экстренные вызовы не блокируются. Ограничения других приложений/системного экрана звонка документируются.
 - `ACTION_SENDTO` и `ACTION_RESPOND_VIA_MESSAGE`: строгая валидация входа, без автоотправки, та же политика.
 

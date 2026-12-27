@@ -59,7 +59,7 @@ public final class KidsMmsDownloader {
     public static boolean start(Context context, int kind, int requestId, long quarantineId,
                                 String sender, long timestampMs, String contentLocation,
                                 int subscriptionId) {
-        if (context == null || Build.VERSION.SDK_INT < 21) return false;
+        if (context == null) return false;
         if (kind != KIND_PASS_THROUGH && kind != KIND_ALLOW && kind != KIND_QUARANTINE) {
             return false;
         }
@@ -100,7 +100,7 @@ public final class KidsMmsDownloader {
                 // SmsManager needs to attach extras (HTTP status) to the result intent.
                 flags |= PendingIntent.FLAG_MUTABLE;
             }
-            // On API 23-30 no immutability flag is set: FLAG_IMMUTABLE would drop the
+            // On API 29-30 no immutability flag is set: FLAG_IMMUTABLE would drop the
             // fill-in extras carrying the HTTP status. The intent is explicit.
             int pendingRequestCode = requestId > 0 ? requestId : nextRequestId();
             PendingIntent pending = PendingIntent.getBroadcast(
@@ -137,23 +137,15 @@ public final class KidsMmsDownloader {
         if (context == null || uri == null) return;
         int modeFlags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        if (Build.VERSION.SDK_INT >= 26) {
-            for (String packageName : MMS_SERVICE_PACKAGES) {
-                try {
-                    context.revokeUriPermission(packageName, uri, modeFlags);
-                } catch (RuntimeException ignored) { }
-            }
-            return;
+        for (String packageName : MMS_SERVICE_PACKAGES) {
+            try {
+                context.revokeUriPermission(packageName, uri, modeFlags);
+            } catch (RuntimeException ignored) { }
         }
-        // Before API 26 only the package-less overload exists; it revokes all temporary
-        // grants for this private URI, which is exactly the grant handed to the MMS stack.
-        try {
-            context.revokeUriPermission(uri, modeFlags);
-        } catch (RuntimeException ignored) { }
     }
 
     private static SmsManager smsManager(int subscriptionId) {
-        if (Build.VERSION.SDK_INT >= 22 && subscriptionId > 0) {
+        if (subscriptionId > 0) {
             try {
                 SmsManager bySubscription =
                         SmsManager.getSmsManagerForSubscriptionId(subscriptionId);

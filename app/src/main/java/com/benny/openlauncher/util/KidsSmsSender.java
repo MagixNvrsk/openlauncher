@@ -3,7 +3,6 @@ package com.benny.openlauncher.util;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.telephony.SmsManager;
 
 import com.benny.openlauncher.receivers.KidsSmsStatusReceiver;
@@ -26,8 +25,7 @@ public final class KidsSmsSender {
                 status.putExtra(KidsSmsStatusReceiver.EXTRA_ADDRESS,
                         address == null ? "" : address);
                 status.putExtra(KidsSmsStatusReceiver.EXTRA_TIMESTAMP, timestampMs);
-                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-                if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
                 sentIntent = PendingIntent.getBroadcast(context,
                         (int) (timestampMs & 0x7fffffff), status, flags);
             } catch (RuntimeException ignored) {

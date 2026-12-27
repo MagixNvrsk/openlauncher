@@ -4,7 +4,7 @@
 
 ## 1. Текущий baseline (2026-12-20)
 
-- Java-only Android-приложение `com.benny.openlauncher`, Support Libraries 28.0.0, Gradle 8.13/AGP 8.11.2, `compileSdk 36`, `targetSdk 29`, `minSdk 17` (на этапе 0 станет 29). `INTERNET` на baseline отсутствует; remote scope добавит его для разрешённых родителем функций в едином APK; рекламы/аналитики/телеметрии нет.
+- Java-only Android-приложение `com.benny.openlauncher`, Support Libraries 28.0.0, Gradle 8.13/AGP 8.11.2, `compileSdk 36`, `targetSdk 29`, `minSdk 29` (этап 0). `INTERNET` на baseline отсутствует; remote scope добавит его для разрешённых родителем функций в едином APK; рекламы/аналитики/телеметрии нет.
 - Основные activity: `KidsHomeActivity` (HOME, allowlist, страницы 3×4×5, док, запросы времени, unpin), `KidsParentActivity` (PIN-настройки, группы, лимиты/расписания, обои, контакты, SMS/MMS-панель, Screen Pinning), `KidsCallsActivity`/`KidsSmsActivity`/`KidsConversationActivity`, `KidsSendToActivity`.
 - Сервисы/приёмники: `KidsUsageTrackingService` (UsageStatsManager, foreground specialUse, квоты/возврат), `KidsCallScreeningService` (API 29+ после ROLE_CALL_SCREENING), `KidsRespondViaMessageService`, `KidsSmsReceiver`, `KidsSmsDeliverReceiver`/`KidsWapPushDeliverReceiver`, MMS download/status receivers; `NotificationListener` — legacy.
 - Утилиты: `DatabaseHelper` (SQLite schema v5, аддитивные миграции), `KidsTimeLimitPolicy`, `KidsQuotaScopeResolver`, `KidsCommunicationPolicy`, `KidsDefaultSmsRole`, `KidsSmsDeliveryPolicy`, `KidsSmsUriParser`, `KidsMmsPdu`/`KidsMmsQuarantinePolicy`, `KidsTelephonyStore`, `KidsScreenPinning`, `KidsParentPin`.

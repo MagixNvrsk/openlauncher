@@ -36,11 +36,7 @@ public final class KidsCommsUtils {
 
     public static boolean hasPermission(Context context, String permission) {
         if (context == null || permission == null) return false;
-        if (Build.VERSION.SDK_INT >= 23) {
-            return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
-        }
-        return context.getPackageManager().checkPermission(
-                permission, context.getPackageName()) == PackageManager.PERMISSION_GRANTED;
+        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     public static boolean isTelephonyAvailable(Context context) {

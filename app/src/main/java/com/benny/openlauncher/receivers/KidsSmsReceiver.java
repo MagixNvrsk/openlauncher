@@ -43,34 +43,16 @@ public final class KidsSmsReceiver extends BroadcastReceiver {
             String sender = null;
             StringBuilder body = new StringBuilder();
             long timestamp = System.currentTimeMillis();
-            if (Build.VERSION.SDK_INT >= 19) {
-                SmsMessage[] messages = Telephony.Sms.Intents.getMessagesFromIntent(intent);
-                if (messages != null) {
-                    for (SmsMessage message : messages) {
-                        if (message == null) continue;
-                        if (sender == null) {
-                            sender = message.getOriginatingAddress();
-                            timestamp = messageTimestamp(message);
-                        }
-                        String part = message.getMessageBody();
-                        if (part != null) body.append(part);
+            SmsMessage[] messages = Telephony.Sms.Intents.getMessagesFromIntent(intent);
+            if (messages != null) {
+                for (SmsMessage message : messages) {
+                    if (message == null) continue;
+                    if (sender == null) {
+                        sender = message.getOriginatingAddress();
+                        timestamp = messageTimestamp(message);
                     }
-                }
-            } else {
-                Object[] pdus = intent.getExtras() == null ? null
-                        : (Object[]) intent.getExtras().get("pdus");
-                if (pdus != null) {
-                    for (Object pdu : pdus) {
-                        if (!(pdu instanceof byte[])) continue;
-                        SmsMessage message = SmsMessage.createFromPdu((byte[]) pdu);
-                        if (message == null) continue;
-                        if (sender == null) {
-                            sender = message.getOriginatingAddress();
-                            timestamp = messageTimestamp(message);
-                        }
-                        String part = message.getMessageBody();
-                        if (part != null) body.append(part);
-                    }
+                    String part = message.getMessageBody();
+                    if (part != null) body.append(part);
                 }
             }
             if (sender == null || body.length() == 0) return;
@@ -95,11 +77,9 @@ public final class KidsSmsReceiver extends BroadcastReceiver {
     }
 
     private static long messageTimestamp(SmsMessage message) {
-        if (Build.VERSION.SDK_INT >= 23) {
-            try {
-                return message.getTimestampMillis();
-            } catch (RuntimeException ignored) { }
-        }
+        try {
+            return message.getTimestampMillis();
+        } catch (RuntimeException ignored) { }
         return System.currentTimeMillis();
     }
 }

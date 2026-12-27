@@ -14,11 +14,11 @@ KidsHome — детский Android-лаунчер с родительским �
 - [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md) — продуктовая спецификация;
 - [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [AGENT.md](AGENT.md).
 
-Код на `master` остаётся базовым состоянием до 2026-12-27 (без VPN/DO/remote API); этапы 0–10 дорожной карты не выполнены.
+Этап 0 выполнен в ветке `kids-home/stage0-minsdk29` (`minSdk 29`, удалены ветки API < 29 в коде KidsHome и bool-ресурсы ролей; унаследованный код OpenLauncher/opoc — отдельной очисткой); до мержа `master` — базовое состояние (без VPN/DO/remote API), этапы 1–10 не выполнены.
 
 ## Current baseline (2026-12-20)
 
-- Java-only, Support Libraries 28.0.0, Gradle 8.13 / AGP 8.11.2, `compileSdk 36`, `targetSdk 29`, `minSdk 17` (цель этапа 0 — `minSdk 29`).
+- Java-only, Support Libraries 28.0.0, Gradle 8.13 / AGP 8.11.2, `compileSdk 36`, `targetSdk 29`, `minSdk 29` (этап 0).
 - Реализовано и проверено CI: HOME-лаунчер с allowlist, 3 страницы, 4×5, док 5 слотов; PIN; группы; дневные лимиты и расписания; учёт использования; запросы +15/+30/+60; звонки/SMS/MMS с allowlist/blocklist и карантином; Screen Pinning baseline; обои; 75 unit-тестов. Большинство функций не проверено на реальных устройствах.
 - На базовом `master` `INTERNET` отсутствует; утверждённый remote scope добавит его в единый APK только для разрешённых родителем функций.
 - Дистрибуция: sideload/F-Droid; Google Play вне области. Android backup отключён.

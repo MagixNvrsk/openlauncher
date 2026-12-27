@@ -41,19 +41,17 @@ public final class KidsSmsDeliverReceiver extends BroadcastReceiver {
             String sender = null;
             StringBuilder body = new StringBuilder();
             long timestamp = System.currentTimeMillis();
-            if (Build.VERSION.SDK_INT >= 19) {
-                SmsMessage[] messages = Telephony.Sms.Intents.getMessagesFromIntent(intent);
-                if (messages != null) {
-                    for (SmsMessage message : messages) {
-                        if (message == null) continue;
-                        if (sender == null) {
-                            sender = message.getOriginatingAddress();
-                            long messageTime = messageTimestamp(message);
-                            if (messageTime > 0L) timestamp = messageTime;
-                        }
-                        String part = message.getMessageBody();
-                        if (part != null) body.append(part);
+            SmsMessage[] messages = Telephony.Sms.Intents.getMessagesFromIntent(intent);
+            if (messages != null) {
+                for (SmsMessage message : messages) {
+                    if (message == null) continue;
+                    if (sender == null) {
+                        sender = message.getOriginatingAddress();
+                        long messageTime = messageTimestamp(message);
+                        if (messageTime > 0L) timestamp = messageTime;
                     }
+                    String part = message.getMessageBody();
+                    if (part != null) body.append(part);
                 }
             }
             if (body.length() == 0) return;
@@ -116,11 +114,9 @@ public final class KidsSmsDeliverReceiver extends BroadcastReceiver {
     }
 
     private static long messageTimestamp(SmsMessage message) {
-        if (Build.VERSION.SDK_INT >= 23) {
-            try {
-                return message.getTimestampMillis();
-            } catch (RuntimeException ignored) { }
-        }
+        try {
+            return message.getTimestampMillis();
+        } catch (RuntimeException ignored) { }
         return System.currentTimeMillis();
     }
 }

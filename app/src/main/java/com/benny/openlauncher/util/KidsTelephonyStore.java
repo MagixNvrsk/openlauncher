@@ -66,10 +66,8 @@ public final class KidsTelephonyStore {
             values.put("body", body);
             values.put("date", timestamp);
             values.put("read", read ? 1 : 0);
-            if (Build.VERSION.SDK_INT >= 19) {
-                values.put("date_sent", timestamp);
-                values.put("seen", read ? 1 : 0);
-            }
+            values.put("date_sent", timestamp);
+            values.put("seen", read ? 1 : 0);
             long threadId = getOrCreateThreadId(context, cleanAddress);
             if (threadId > 0L) values.put("thread_id", threadId);
             return resolver.insert(uri, values);
@@ -79,26 +77,12 @@ public final class KidsTelephonyStore {
     }
 
     private static long getOrCreateThreadId(Context context, String address) {
-        if (context == null || address == null || address.trim().length() == 0
-                || Build.VERSION.SDK_INT < 19) {
+        if (context == null || address == null || address.trim().length() == 0) {
             return 0L;
         }
-        if (Build.VERSION.SDK_INT >= 23) {
-            try {
-                return Telephony.Threads.getOrCreateThreadId(context, address);
-            } catch (RuntimeException ignored) {
-                return 0L;
-            }
-        }
-        // API 19-22 do not expose Telephony.Threads publicly; the hidden method was available
-        // before non-SDK-interface restrictions (API 28+), so reflection is a safe fallback.
         try {
-            Class<?> threads = Class.forName("android.provider.Telephony$Threads");
-            java.lang.reflect.Method method = threads.getMethod(
-                    "getOrCreateThreadId", Context.class, String.class);
-            Object value = method.invoke(null, context, address);
-            return value instanceof Long ? (Long) value : 0L;
-        } catch (Exception ignored) {
+            return Telephony.Threads.getOrCreateThreadId(context, address);
+        } catch (RuntimeException ignored) {
             return 0L;
         }
     }
