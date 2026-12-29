@@ -135,7 +135,7 @@ public final class KidsHomeActivity extends Activity {
         List<Long> groupIds = database.getKidGroupIds();
         List<String> groupNames = database.getKidGroupNames();
         for (int i = 0; i < groupIds.size() && i < groupNames.size(); i++) {
-            List<String> components = database.getKidAllowedAppComponentsForGroup(groupIds.get(i));
+            List<String> components = database.getKidVisibleAppComponentsForGroup(groupIds.get(i));
             for (String component : components) {
                 ResolveInfo info = launchablesByComponent.get(component);
                 if (info != null) approvedApps.add(new KidAppEntry(groupNames.get(i), info));
