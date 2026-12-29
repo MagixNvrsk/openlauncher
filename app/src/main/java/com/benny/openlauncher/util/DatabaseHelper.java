@@ -48,7 +48,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 5);
+        super(c, DATABASE_HOME, null, 6);
         _db = getWritableDatabase();
         _context = c;
     }
@@ -65,6 +65,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         createKidTimeRequestTables(db);
         createKidCommunicationTables(db);
         createKidSmsQuarantineTables(db);
+        createKidRemotePolicyTables(db);
     }
 
     /** Schema upgrades are additive; the existing launcher layout must never be dropped. */
@@ -73,6 +74,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         if (oldVersion < 3) createKidTimeRequestTables(db);
         if (oldVersion < 4) createKidCommunicationTables(db);
         if (oldVersion < 5) createKidSmsQuarantineTables(db);
+        if (oldVersion < 6) createKidRemotePolicyTables(db);
     }
 
     @Override
@@ -670,6 +672,150 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 + "summary TEXT NOT NULL DEFAULT '', "
                 + "created_at INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_sms_quarantine_time ON kid_sms_quarantine(timestamp DESC)");
+    }
+
+    /**
+     * Stage 2 additive migration (v5 -> v6): per-application remote policy
+     * (internet_allowed, time_mode, daily_minutes) and remote settings
+     * (online_access_enabled, sync_interval_minutes). Existing tables and layout
+     * are untouched; an absent policy row means not_configured / no internet.
+     */
+    private void createKidRemotePolicyTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_app_policy ("
+                + "package_name TEXT NOT NULL, "
+                + "activity_name TEXT NOT NULL, "
+                + "internet_allowed INTEGER NOT NULL DEFAULT 0, "
+                + "time_mode TEXT NOT NULL DEFAULT 'not_configured', "
+                + "daily_minutes INTEGER NOT NULL DEFAULT 0, "
+                + "updated_at INTEGER NOT NULL DEFAULT 0, "
+                + "PRIMARY KEY(package_name, activity_name))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_remote_settings ("
+                + "key TEXT PRIMARY KEY, "
+                + "value TEXT NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_app_policy_mode ON kid_app_policy(time_mode)");
+    }
+
+    /** Per-application remote policy; missing row means not_configured and no internet. */
+    public static final class KidAppPolicy {
+        public final String packageName;
+        public final String activityName;
+        public final boolean internetAllowed;
+        public final String timeMode;
+        public final int dailyMinutes;
+
+        public KidAppPolicy(String packageName, String activityName,
+                            boolean internetAllowed, String timeMode, int dailyMinutes) {
+            this.packageName = packageName;
+            this.activityName = activityName;
+            this.internetAllowed = internetAllowed;
+            this.timeMode = KidsRemotePolicy.normalizeTimeMode(timeMode);
+            this.dailyMinutes = Math.max(0, dailyMinutes);
+        }
+    }
+
+    public KidAppPolicy getKidAppPolicy(String packageName, String activityName) {
+        if (packageName == null || activityName == null) {
+            return new KidAppPolicy(packageName, activityName, false,
+                    KidsRemotePolicy.TIME_MODE_NOT_CONFIGURED, 0);
+        }
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT internet_allowed, time_mode, daily_minutes FROM kid_app_policy "
+                        + "WHERE package_name = ? AND activity_name = ?",
+                new String[]{packageName, activityName});
+        try {
+            if (cursor.moveToFirst()) {
+                return new KidAppPolicy(packageName, activityName,
+                        cursor.getInt(0) != 0, cursor.getString(1), cursor.getInt(2));
+            }
+        } finally {
+            cursor.close();
+        }
+        return new KidAppPolicy(packageName, activityName, false,
+                KidsRemotePolicy.TIME_MODE_NOT_CONFIGURED, 0);
+    }
+
+    public void setKidAppPolicy(String packageName, String activityName,
+                                boolean internetAllowed, String timeMode, int dailyMinutes) {
+        if (packageName == null || activityName == null) return;
+        String mode = KidsRemotePolicy.normalizeTimeMode(timeMode);
+        ContentValues values = new ContentValues();
+        values.put("package_name", packageName);
+        values.put("activity_name", activityName);
+        values.put("internet_allowed", internetAllowed ? 1 : 0);
+        values.put("time_mode", mode);
+        values.put("daily_minutes", Math.max(0, dailyMinutes));
+        values.put("updated_at", System.currentTimeMillis());
+        getWritableDatabase().insertWithOnConflict("kid_app_policy", null, values,
+                SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Approved components of a group with configured time (not_configured apps are hidden). */
+    public List<String> getKidVisibleAppComponentsForGroup(long groupId) {
+        List<String> components = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT a.package_name, a.activity_name FROM kid_allowed_apps a "
+                        + "LEFT JOIN kid_app_policy p ON p.package_name = a.package_name "
+                        + "AND p.activity_name = a.activity_name "
+                        + "WHERE a.group_id = ? AND COALESCE(p.time_mode, ?) != ? "
+                        + "ORDER BY a.position ASC",
+                new String[]{String.valueOf(groupId),
+                        KidsRemotePolicy.TIME_MODE_NOT_CONFIGURED,
+                        KidsRemotePolicy.TIME_MODE_NOT_CONFIGURED});
+        try {
+            while (cursor.moveToNext()) {
+                components.add(cursor.getString(0) + "/" + cursor.getString(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return components;
+    }
+
+    private String getKidRemoteSetting(String key, String defaultValue) {
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT value FROM kid_remote_settings WHERE key = ?", new String[]{key});
+        try {
+            if (cursor.moveToFirst()) {
+                String value = cursor.getString(0);
+                if (value != null) return value;
+            }
+        } finally {
+            cursor.close();
+        }
+        return defaultValue;
+    }
+
+    private void setKidRemoteSetting(String key, String value) {
+        ContentValues values = new ContentValues();
+        values.put("key", key);
+        values.put("value", value == null ? "" : value);
+        getWritableDatabase().insertWithOnConflict("kid_remote_settings", null, values,
+                SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Global online access is disabled by default (stage 2). */
+    public boolean isKidOnlineAccessEnabled() {
+        return "1".equals(getKidRemoteSetting("online_access_enabled", "0"));
+    }
+
+    public void setKidOnlineAccessEnabled(boolean enabled) {
+        setKidRemoteSetting("online_access_enabled", enabled ? "1" : "0");
+    }
+
+    /** Sync interval preset in minutes: 15/30/60/120/240, default 15. */
+    public int getKidSyncIntervalMinutes() {
+        String stored = getKidRemoteSetting("sync_interval_minutes",
+                String.valueOf(KidsRemotePolicy.DEFAULT_SYNC_INTERVAL_MINUTES));
+        try {
+            return KidsRemotePolicy.normalizeSyncIntervalMinutes(Integer.parseInt(stored));
+        } catch (NumberFormatException ignored) {
+            return KidsRemotePolicy.DEFAULT_SYNC_INTERVAL_MINUTES;
+        }
+    }
+
+    public void setKidSyncIntervalMinutes(int minutes) {
+        setKidRemoteSetting("sync_interval_minutes",
+                String.valueOf(KidsRemotePolicy.normalizeSyncIntervalMinutes(minutes)));
     }
 
     public static final class KidQuarantineEntry {

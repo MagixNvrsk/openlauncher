@@ -17,13 +17,13 @@
 - KidsHome Remote — отдельный AGPL-3.0 APK на RustDesk с VDS-сервером.
 - Доступ к приватным данным: не передавать PIN, SMS, контакты, звонки, экран, трафик.
 
-## 2. Этапы реализации (этап 0 — Implemented/CI-verified; этап 1 — прототип Implemented/CI-verified, device verification pending; этапы 2–10 — Open)
+## 2. Этапы реализации (этап 0 — Implemented/CI-verified; этап 1 — прототип Implemented/CI-verified, device verification pending; этап 2 — Implemented/CI-verified после зелёного CI, device verification после установки APK; этапы 3–10 — Open)
 
 | Этап | Работы | Оценка |
 |---|---|---:|
 | 0 | **Выполнено (ветка `kids-home/stage0-minsdk29`):** `version_minSdk = 29`; удалены ветки API < 29 в коде KidsHome (сервис, утилиты, приёмники, UI); убраны bool-ресурсы ролей (манифест без `@bool`); унаследованный код OpenLauncher/opoc — отдельной очисткой; документация обновлена | 1–2 дня |
 | 1 | **Прототип в коде (CI-verified, device verification не выполнена):** `KidsNetworkPolicy` (системные исключения + выбор блокируемых, unit-тесты), `KidsNetworkGuardService` (VpnService: tun с `addAllowedApplication`, split tunneling, уведомление, `onRevoke`), `KidsDeviceAdminReceiver`; манифест: `INTERNET`, VpnService, receiver. Device-verified на Xiaomi 23129RN51X (Android 16/API 36): APK CI установлен, `dpm set-device-owner` — Device Owner назначен (`KidsDeviceAdminReceiver`), приложение запускается (2026-12-29); VPN-сервис ждёт согласия VPN из UI (этап 3) | 3–5 дней |
-| 2 | Локальная БД/SQLite: `internet_allowed`, `time_mode`, `online_access_enabled`, интервал синхронизации; скрытие `not_configured` | 6–8 дней |
+| 2 | **Implemented/CI-verified:** схема SQLite v6 (аддитивно после v5): `kid_app_policy` (`internet_allowed`=0, `time_mode`=`not_configured`/`unlimited`/`limited`, `daily_minutes`), `kid_remote_settings` (`online_access_enabled`=0, `sync_interval_minutes` 15/30/60/120/240); `KidsRemotePolicy` + `KidsRemotePolicyTest`; скрытие `not_configured` в `KidsHomeActivity`; device verification — после установки APK из CI | 6–8 дней |
 | 3 | Родительский UI (PIN): интернет/время, VPN-разрешение/статус, запрет запуска при неактивном VPN | 5–7 дней |
 | 4 | Production VPN + Device Owner: Lock Task, always-on VPN, ограничения, пауза/деактивация, перезагрузка | 6–10 дней |
 | 5 | `kids-api` на `api.*`: DNS/сертификат, nginx, systemd, SQLite-схема, привязка/синхронизация, запросы, аудит, бэкап | 6–9 дней |

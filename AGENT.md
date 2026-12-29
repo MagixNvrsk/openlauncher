@@ -32,7 +32,7 @@
 - Локальная БД: аддитивные миграции без потери данных/layout; Android backup отключён.
 - Best-effort без Device Owner сохраняется; Device Owner усиливает контроль, но требует factory reset и ADB. Не обещать невозможное: `MediaProjection` и Accessibility требуют действий на устройстве; один VPN одновременно; системные приложения исключены из VPN.
 - SMS/MMS: MMS через платформенные telephony API без app-level network; ограничения других SMS/звонковых приложений и экстренные вызовы не блокируются.
-- Текущая кодовая база (master, после этапа 0 и прототипа этапа 1): `minSdk 29`; ветки API < 29 удалены в коде KidsHome (унаследованный OpenLauncher/opoc — отдельной очисткой); добавлен прототип этапа 1: `KidsNetworkPolicy`, `KidsNetworkGuardService` (VpnService, блокирующий туннель), `KidsDeviceAdminReceiver` вместо legacy-заглушки, `INTERNET` в манифесте; Support Libraries 28.0.0, 75 unit-тестов в 8 классах + `KidsNetworkPolicyTest`, CI debug APK; device verification открыт. Не считать remote scope реализованным.
+- Текущая кодовая база (master, после этапа 0 и прототипа этапа 1): `minSdk 29`; ветки API < 29 удалены в коде KidsHome (унаследованный OpenLauncher/opoc — отдельной очисткой); добавлен прототип этапа 1: `KidsNetworkPolicy`, `KidsNetworkGuardService` (VpnService, блокирующий туннель), `KidsDeviceAdminReceiver` вместо legacy-заглушки, `INTERNET` в манифесте; Support Libraries 28.0.0, 75 unit-тестов в 8 классах + `KidsNetworkPolicyTest`; этап 2 — схема SQLite v6 (`kid_app_policy`, `kid_remote_settings`, `KidsRemotePolicy` + `KidsRemotePolicyTest`), скрытие `not_configured`; CI debug APK; device verification открыт. Не считать remote scope реализованным.
 
 ## Required workflow
 
