@@ -2957,41 +2957,53 @@ public final class KidsParentActivity extends Activity {
                 + "ADB-команда: " + adbCommand + "\n\n"
                 + "QR/NFC provisioning и VPN lockdown пока не поддерживаются.";
 
-        final List<String> items = new ArrayList<>();
-        final List<String> actions = new ArrayList<>();
-        items.add("Применить политику (Lock Task, ограничения, VPN)");
-        actions.add("apply");
-        if (paused) {
-            items.add("Снять паузу и вернуть защищённый режим");
-            actions.add("resume");
-        } else {
-            items.add("Включить Lock Task (перейти в детский экран)");
-            actions.add("lock");
-            items.add("Пауза (снять Lock Task и остановить фильтр)");
-            actions.add("pause");
-        }
-        if (owner) {
-            items.add("Деактивировать Device Owner");
-            actions.add("deactivate");
-        }
-        items.add("Скопировать ADB-команду");
-        actions.add("copy");
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(8), dp(16), dp(8));
 
-        new AlertDialog.Builder(this)
+        TextView info = new TextView(this);
+        info.setTextSize(14);
+        info.setTextColor(0xff263653);
+        info.setText(message);
+        content.addView(info);
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Защищённый режим устройства")
-                .setMessage(message)
-                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        String action = actions.get(which);
-                        if ("apply".equals(action)) {
-                            boolean ok = applyDeviceOwnerPolicy();
-                            Toast.makeText(KidsParentActivity.this, ok
-                                    ? "Политика Device Owner применена."
-                                    : "Device Owner не активен: сначала назначьте его через ADB "
-                                    + "на сброшенном устройстве.",
+                .setView(wrapInScroll(content))
+                .setNegativeButton("Закрыть", null)
+                .create();
+
+        addDeviceOwnerButton(content, "Применить политику (Lock Task, ограничения, VPN)",
+                new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        boolean ok = applyDeviceOwnerPolicy();
+                        Toast.makeText(KidsParentActivity.this, ok
+                                ? "Политика Device Owner применена."
+                                : "Device Owner не активен: сначала назначьте его через ADB "
+                                + "на сброшенном устройстве.",
+                                Toast.LENGTH_LONG).show();
+                        dialog.dismiss();
+                        showDeviceOwnerSection();
+                    }
+                });
+        if (paused) {
+            addDeviceOwnerButton(content, "Снять паузу и вернуть защищённый режим",
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) {
+                            KidsDeviceOwnerManager.resume(KidsParentActivity.this);
+                            applyDeviceOwnerPolicy();
+                            KidsNetworkGuardService.start(KidsParentActivity.this);
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Пауза снята: защищённый режим снова активен.",
                                     Toast.LENGTH_LONG).show();
+                            dialog.dismiss();
                             showDeviceOwnerSection();
-                        } else if ("lock".equals(action)) {
+                        }
+                    });
+        } else {
+            addDeviceOwnerButton(content, "Включить Lock Task (перейти в детский экран)",
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) {
                             if (!KidsDeviceOwnerManager.isDeviceOwner(KidsParentActivity.this)) {
                                 Toast.makeText(KidsParentActivity.this,
                                         "Device Owner не активен: сначала назначьте его через ADB.",
@@ -3001,26 +3013,52 @@ public final class KidsParentActivity extends Activity {
                             applyDeviceOwnerPolicy();
                             KidsDeviceOwnerManager.resume(KidsParentActivity.this);
                             KidsNetworkGuardService.start(KidsParentActivity.this);
+                            dialog.dismiss();
                             openKidsHome();
-                        } else if ("pause".equals(action)) {
-                            confirmDeviceOwnerPause();
-                        } else if ("resume".equals(action)) {
-                            KidsDeviceOwnerManager.resume(KidsParentActivity.this);
-                            applyDeviceOwnerPolicy();
-                            KidsNetworkGuardService.start(KidsParentActivity.this);
-                            Toast.makeText(KidsParentActivity.this,
-                                    "Пауза снята: защищённый режим снова активен.",
-                                    Toast.LENGTH_LONG).show();
-                            showDeviceOwnerSection();
-                        } else if ("deactivate".equals(action)) {
-                            confirmDeviceOwnerDeactivate();
-                        } else if ("copy".equals(action)) {
-                            copyTextToClipboard("ADB-команда Device Owner", adbCommand);
                         }
+                    });
+            addDeviceOwnerButton(content, "Пауза (снять Lock Task и остановить фильтр)",
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) {
+                            dialog.dismiss();
+                            confirmDeviceOwnerPause();
+                        }
+                    });
+        }
+        if (owner) {
+            addDeviceOwnerButton(content, "Деактивировать Device Owner",
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) {
+                            dialog.dismiss();
+                            confirmDeviceOwnerDeactivate();
+                        }
+                    });
+        }
+        addDeviceOwnerButton(content, "Скопировать ADB-команду",
+                new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        copyTextToClipboard("ADB-команда Device Owner", adbCommand);
                     }
-                })
-                .setNegativeButton("Закрыть", null)
-                .show();
+                });
+
+        dialog.show();
+    }
+
+    private ScrollView wrapInScroll(LinearLayout content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        return scroll;
+    }
+
+    private void addDeviceOwnerButton(LinearLayout content, String text,
+                                      View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextSize(14);
+        button.setAllCaps(false);
+        button.setOnClickListener(listener);
+        content.addView(button, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     private void confirmDeviceOwnerPause() {
