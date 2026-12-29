@@ -41,6 +41,8 @@ import java.util.Set;
  */
 public final class KidsNetworkGuardService extends VpnService {
     public static final String CHANNEL_ID = "kid_network_guard";
+    /** Explicit stop command: closes the tunnel and stops the service. */
+    public static final String ACTION_STOP = "com.benny.openlauncher.action.STOP_NETWORK_GUARD";
     private static final int NOTIFICATION_ID = 7314;
     private static final String SESSION_NAME = "KidsHome network guard";
     private static final String ADDRESS_V4 = "10.111.222.1";
@@ -63,9 +65,19 @@ public final class KidsNetworkGuardService extends VpnService {
         context.startForegroundService(new Intent(context, KidsNetworkGuardService.class));
     }
 
-    /** Stops the guard and closes the blocking tunnel. */
+    /**
+     * Stops the guard and closes the blocking tunnel. The system keeps the VpnService
+     * bound while the tunnel is up, so plain stopService() does not destroy it: the
+     * explicit ACTION_STOP intent makes the service close the tunnel itself.
+     */
     public static void stop(Context context) {
-        context.stopService(new Intent(context, KidsNetworkGuardService.class));
+        Intent intent = new Intent(context, KidsNetworkGuardService.class);
+        intent.setAction(ACTION_STOP);
+        try {
+            context.startService(intent);
+        } catch (RuntimeException error) {
+            context.stopService(new Intent(context, KidsNetworkGuardService.class));
+        }
     }
 
     /** Rebuilds the tunnel with the current policy while the guard is running. */
@@ -82,6 +94,15 @@ public final class KidsNetworkGuardService extends VpnService {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            closeTunnel();
+            if (foregroundStarted) {
+                stopForeground(true);
+                foregroundStarted = false;
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         startForegroundSafe();
         establishTunnel();
         if (!running) stopSelf();
