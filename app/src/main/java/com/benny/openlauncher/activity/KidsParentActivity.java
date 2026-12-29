@@ -45,8 +45,10 @@ import com.benny.openlauncher.util.KidsDefaultSmsRole;
 import com.benny.openlauncher.util.KidsMmsDownloader;
 import com.benny.openlauncher.util.KidsMmsFileStore;
 import com.benny.openlauncher.util.KidsMmsQuarantinePolicy;
+import com.benny.openlauncher.util.KidsDeviceOwnerManager;
 import com.benny.openlauncher.util.KidsRemotePolicy;
 import com.benny.openlauncher.util.KidsScreenPinning;
+import com.benny.openlauncher.receivers.KidsDeviceAdminReceiver;
 import com.benny.openlauncher.service.KidsNetworkGuardService;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
 import android.os.Build;
@@ -796,6 +798,15 @@ public final class KidsParentActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         security.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { showSecurityGuidance(); }
+        });
+
+        Button deviceOwner = new Button(this);
+        deviceOwner.setText("Защищённый режим устройства");
+        deviceOwner.setTextSize(15);
+        root.addView(deviceOwner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        deviceOwner.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showDeviceOwnerSection(); }
         });
 
         Button changePin = new Button(this);
@@ -2906,6 +2917,170 @@ public final class KidsParentActivity extends Activity {
                     Toast.LENGTH_LONG).show();
         } catch (RuntimeException error) {
             Toast.makeText(this, "Не удалось запустить сетевой фильтр.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---- Device Owner: protected device mode (stage 4) ----
+
+    private boolean applyDeviceOwnerPolicy() {
+        List<String> packages = database.getKidApprovedPackageNames();
+        return KidsDeviceOwnerManager.applyPolicy(this, packages, false);
+    }
+
+    private void showDeviceOwnerSection() {
+        final boolean owner = KidsDeviceOwnerManager.isDeviceOwner(this);
+        final boolean adminActive = KidsDeviceOwnerManager.isAdminActive(this);
+        final boolean paused = KidsDeviceOwnerManager.isPaused(this);
+        final boolean lockTask = KidsDeviceOwnerManager.isLockTaskActive(this);
+        final boolean vpnRunning = KidsNetworkGuardService.isRunning();
+        final String vpnPackage = KidsDeviceOwnerManager.getAlwaysOnVpnPackage(this);
+
+        String status;
+        if (owner) {
+            status = "активен";
+        } else if (adminActive) {
+            status = "ограниченно доступно (администратор устройства без прав Device Owner)";
+        } else {
+            status = "не активен";
+        }
+
+        final String adbCommand = "adb shell dpm set-device-owner " + getPackageName()
+                + "/" + KidsDeviceAdminReceiver.class.getName();
+        String message = "Статус Device Owner: " + status + ".\n"
+                + "Always-on VPN: " + (vpnPackage == null ? "не настроен" : vpnPackage) + ".\n"
+                + "Сетевой фильтр: " + (vpnRunning ? "активен" : "не активен") + ".\n"
+                + "Lock Task: " + (lockTask ? "активен" : "не активен")
+                + (paused ? ", пауза включена" : "") + ".\n\n"
+                + "Защищённый режим предназначен для выделенного детского устройства. "
+                + "Активация Device Owner возможна только на чистом/сброшенном устройстве "
+                + "через ADB (после factory reset).\n"
+                + "ADB-команда: " + adbCommand + "\n\n"
+                + "QR/NFC provisioning и VPN lockdown пока не поддерживаются.";
+
+        final List<String> items = new ArrayList<>();
+        final List<String> actions = new ArrayList<>();
+        items.add("Применить политику (Lock Task, ограничения, VPN)");
+        actions.add("apply");
+        if (paused) {
+            items.add("Снять паузу и вернуть защищённый режим");
+            actions.add("resume");
+        } else {
+            items.add("Включить Lock Task (перейти в детский экран)");
+            actions.add("lock");
+            items.add("Пауза (снять Lock Task и остановить фильтр)");
+            actions.add("pause");
+        }
+        if (owner) {
+            items.add("Деактивировать Device Owner");
+            actions.add("deactivate");
+        }
+        items.add("Скопировать ADB-команду");
+        actions.add("copy");
+
+        new AlertDialog.Builder(this)
+                .setTitle("Защищённый режим устройства")
+                .setMessage(message)
+                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String action = actions.get(which);
+                        if ("apply".equals(action)) {
+                            boolean ok = applyDeviceOwnerPolicy();
+                            Toast.makeText(KidsParentActivity.this, ok
+                                    ? "Политика Device Owner применена."
+                                    : "Device Owner не активен: сначала назначьте его через ADB "
+                                    + "на сброшенном устройстве.",
+                                    Toast.LENGTH_LONG).show();
+                            showDeviceOwnerSection();
+                        } else if ("lock".equals(action)) {
+                            if (!KidsDeviceOwnerManager.isDeviceOwner(KidsParentActivity.this)) {
+                                Toast.makeText(KidsParentActivity.this,
+                                        "Device Owner не активен: сначала назначьте его через ADB.",
+                                        Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            applyDeviceOwnerPolicy();
+                            KidsDeviceOwnerManager.resume(KidsParentActivity.this);
+                            KidsNetworkGuardService.start(KidsParentActivity.this);
+                            openKidsHome();
+                        } else if ("pause".equals(action)) {
+                            confirmDeviceOwnerPause();
+                        } else if ("resume".equals(action)) {
+                            KidsDeviceOwnerManager.resume(KidsParentActivity.this);
+                            applyDeviceOwnerPolicy();
+                            KidsNetworkGuardService.start(KidsParentActivity.this);
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Пауза снята: защищённый режим снова активен.",
+                                    Toast.LENGTH_LONG).show();
+                            showDeviceOwnerSection();
+                        } else if ("deactivate".equals(action)) {
+                            confirmDeviceOwnerDeactivate();
+                        } else if ("copy".equals(action)) {
+                            copyTextToClipboard("ADB-команда Device Owner", adbCommand);
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void confirmDeviceOwnerPause() {
+        new AlertDialog.Builder(this)
+                .setTitle("Пауза защищённого режима")
+                .setMessage("Lock Task будет снят, сетевой фильтр остановлен. Device Owner и "
+                        + "ограничения сохранятся; вернуть режим можно кнопкой «Снять паузу».")
+                .setPositiveButton("Пауза", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        KidsDeviceOwnerManager.pause(KidsParentActivity.this, KidsParentActivity.this);
+                        Toast.makeText(KidsParentActivity.this, "Пауза включена.",
+                                Toast.LENGTH_LONG).show();
+                        showDeviceOwnerSection();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void confirmDeviceOwnerDeactivate() {
+        new AlertDialog.Builder(this)
+                .setTitle("Деактивировать Device Owner?")
+                .setMessage("Будут сняты ограничения, always-on VPN и Lock Task, очищен список "
+                        + "Lock Task, а Device Owner удалён. Действие нельзя отменить; назначить "
+                        + "режим заново можно только через ADB на сброшенном устройстве.")
+                .setPositiveButton("Деактивировать", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        boolean ok = KidsDeviceOwnerManager.deactivate(
+                                KidsParentActivity.this, KidsParentActivity.this);
+                        Toast.makeText(KidsParentActivity.this, ok
+                                        ? "Device Owner деактивирован."
+                                        : "Не удалось деактивировать автоматически — выполните factory reset.",
+                                Toast.LENGTH_LONG).show();
+                        showDeviceOwnerSection();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void copyTextToClipboard(String label, String text) {
+        try {
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard == null) return;
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
+            Toast.makeText(this, "ADB-команда скопирована.", Toast.LENGTH_SHORT).show();
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "Не удалось скопировать команду.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openKidsHome() {
+        try {
+            Intent home = new Intent(this, KidsHomeActivity.class);
+            home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(home);
+            finish();
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "Не удалось открыть KidsHome.", Toast.LENGTH_LONG).show();
         }
     }
 

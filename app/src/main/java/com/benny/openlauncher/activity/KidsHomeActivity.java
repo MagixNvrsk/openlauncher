@@ -36,6 +36,7 @@ import android.widget.Toast;
 
 import com.benny.openlauncher.model.App;
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsDeviceOwnerManager;
 import com.benny.openlauncher.util.KidsParentPin;
 import com.benny.openlauncher.util.KidsRemotePolicy;
 import com.benny.openlauncher.util.KidsScreenPinning;
@@ -545,6 +546,18 @@ public final class KidsHomeActivity extends Activity {
     // ---- Screen Pinning (built-in lock task, minSdk 29+) ----
 
     private void updateScreenPinning() {
+        // Device Owner protected mode: KidsHome enters Lock Task itself unless paused.
+        if (KidsDeviceOwnerManager.isDeviceOwner(this)) {
+            KidsScreenPinning.consumePinRequest(this);
+            if (KidsDeviceOwnerManager.isPaused(this)) {
+                pinSessionActive = false;
+                return;
+            }
+            if (KidsDeviceOwnerManager.startLockTaskIfAllowed(this)) {
+                pinSessionActive = true;
+                return;
+            }
+        }
         boolean request = KidsScreenPinning.consumePinRequest(this);
         boolean pinned = KidsScreenPinning.isPinned(this);
         if (pinned) {
