@@ -38,7 +38,7 @@
 ### 2.4. Синхронизация и сервер
 
 - Клиент: pairing-код 10 мин одноразовый → `device_id` + токен (Android Keystore); HTTPS `HttpURLConnection` + `org.json`; `JobScheduler` 15/30/60/120/240 мин (родитель выбирает); после запроса времени polling 30 с/10 мин; транзакционное применение; сервер authoritative; локальные изменения без сети отправляются как новая версия; конфликт → серверная версия; `client_uuid`/идемпотентные решения.
-- VDS: `kids-api` (Python + SQLite WAL, localhost:8093, systemd, `MemoryMax≈128M`) за nginx на `api.magixnvrsk.duckdns.org` с отдельным сертификатом; `kids-bot` (отдельный MAX-бот); админ-кабинет на `admin.magixnvrsk.duckdns.org` с отдельным сертификатом, login+TOTP, роли `superadmin`/`support`; аудит 90 дней; бэкап SQLite через VDS.
+- VDS: `kids-api` (Python + SQLite WAL, localhost:8093, systemd, `MemoryMax≈128M`) за nginx на `api.nexserv.ru` с отдельным сертификатом; `kids-bot` (отдельный MAX-бот); админ-кабинет на `admin.nexserv.ru` с отдельным сертификатом, login+TOTP, роли `superadmin`/`support`; аудит 90 дней; бэкап SQLite через VDS.
 - Таблицы: families, parents, parent_requests, children, devices, pairing_codes, policies, time_requests, admin_users, audit_log. Все запросы tenant-scoped по `family_id`.
 - Приватность: на сервер не уходят PIN, SMS/MMS, контакты, звонки, экран, трафик; аудит и логи без чувствительных данных.
 

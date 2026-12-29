@@ -68,7 +68,7 @@ SQLite (аддитивные миграции, текущая v5 + новая д
 ## 10. Device Owner и удалённый контур
 
 - Device Owner (только ADB на чистом устройстве): Lock Task, always-on VPN вариант A (без lockdown), `DISALLOW_APPS_CONTROL`, `DISALLOW_CONFIG_VPN`, `DISALLOW_CONFIG_DEFAULT_APPS` (API 34+), PIN-пауза/деактивация; экстренные вызовы доступны; QR/NFC и VPN B — будущие опции.
-- Сервер: `api.magixnvrsk.duckdns.org` (отдельный сертификат), `kids-api` (Python+SQLite, localhost:8093), `kids-bot` MAX; `admin.magixnvrsk.duckdns.org` (отдельный сертификат, логин+TOTP, роли superadmin/support). Мультисемейные аккаунты, несколько родителей/детей, строгая изоляция; заявка из бота → активация/отклонение админом; аудит 90 дней; бэкап.
+- Сервер: `api.nexserv.ru` (отдельный сертификат), `kids-api` (Python+SQLite, localhost:8093), `kids-bot` MAX; `admin.nexserv.ru` (отдельный сертификат, логин+TOTP, роли superadmin/support). Мультисемейные аккаунты, несколько родителей/детей, строгая изоляция; заявка из бота → активация/отклонение админом; аудит 90 дней; бэкап.
 - Синхронизация: интервал 15/30/60/120/240 мин (мин 15), polling 30 с/10 мин после запроса; сервер authoritative; код привязки 10 мин одноразовый.
 - KidsHome Remote — отдельный APK на RustDesk Android (AGPL-3.0), RustDesk OSS VDS, видимый сеанс, MediaProjection/Accessibility.
 
