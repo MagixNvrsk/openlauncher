@@ -771,6 +771,28 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return components;
     }
 
+    /**
+     * Packages with approved applications whose per-application policy allows the
+     * internet. Callers must also check {@link #isKidOnlineAccessEnabled()}: with the
+     * global online switch off (the default) nothing gets network access.
+     */
+    public List<String> getKidOnlineAllowedPackages() {
+        List<String> packages = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT DISTINCT p.package_name FROM kid_app_policy p "
+                        + "JOIN kid_allowed_apps a ON a.package_name = p.package_name "
+                        + "AND a.activity_name = p.activity_name "
+                        + "WHERE p.internet_allowed = 1 AND p.time_mode != ? "
+                        + "ORDER BY p.package_name ASC",
+                new String[]{KidsRemotePolicy.TIME_MODE_NOT_CONFIGURED});
+        try {
+            while (cursor.moveToNext()) packages.add(cursor.getString(0));
+        } finally {
+            cursor.close();
+        }
+        return packages;
+    }
+
     private String getKidRemoteSetting(String key, String defaultValue) {
         Cursor cursor = getReadableDatabase().rawQuery(
                 "SELECT value FROM kid_remote_settings WHERE key = ?", new String[]{key});

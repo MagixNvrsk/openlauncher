@@ -7,6 +7,7 @@ import android.app.role.RoleManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.net.VpnService;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -30,6 +31,8 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -42,7 +45,9 @@ import com.benny.openlauncher.util.KidsDefaultSmsRole;
 import com.benny.openlauncher.util.KidsMmsDownloader;
 import com.benny.openlauncher.util.KidsMmsFileStore;
 import com.benny.openlauncher.util.KidsMmsQuarantinePolicy;
+import com.benny.openlauncher.util.KidsRemotePolicy;
 import com.benny.openlauncher.util.KidsScreenPinning;
+import com.benny.openlauncher.service.KidsNetworkGuardService;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
 import android.os.Build;
 
@@ -72,6 +77,7 @@ public final class KidsParentActivity extends Activity {
     private static final int REQUEST_SCREENING_ROLE = 4306;
     private static final int REQUEST_DEFAULT_SMS_ROLE = 4307;
     private static final int REQUEST_DEFAULT_SMS_PERMISSIONS = 4308;
+    private static final int REQUEST_VPN_CONSENT = 4309;
     private static final String KEY_CUSTOM_WALLPAPER = "custom_wallpaper";
     private static final String WALLPAPER_FILE = "kid-home-wallpaper.jpg";
     private static final long MAX_WALLPAPER_BYTES = 20L * 1024L * 1024L;
@@ -718,6 +724,24 @@ public final class KidsParentActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         timeLimits.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { showTimeLimitMenu(); }
+        });
+
+        Button remotePolicy = new Button(this);
+        remotePolicy.setText("Интернет и время приложений");
+        remotePolicy.setTextSize(15);
+        root.addView(remotePolicy, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        remotePolicy.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showRemotePolicyEditor(); }
+        });
+
+        Button networkFilter = new Button(this);
+        networkFilter.setText("Сетевой фильтр (VPN)");
+        networkFilter.setTextSize(15);
+        root.addView(networkFilter, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        networkFilter.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showNetworkFilterDialog(); }
         });
 
         Button usageStats = new Button(this);
@@ -1464,6 +1488,16 @@ public final class KidsParentActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_VPN_CONSENT) {
+            if (resultCode == RESULT_OK) {
+                launchNetworkGuardService();
+            } else {
+                Toast.makeText(this,
+                        "Без разрешения Android на VPN сетевой фильтр не запустится.",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode == REQUEST_DEFAULT_SMS_ROLE) {
             skipNextResumeWarning = true;
             lastDefaultSmsWarningKey = "";
@@ -2592,6 +2626,284 @@ public final class KidsParentActivity extends Activity {
         }
         database.replaceKidAllowedAppsForGroup(selectedGroupId, selected);
         Toast.makeText(this, "Разрешения сохранены.", Toast.LENGTH_SHORT).show();
+    }
+
+    // ---- Remote policy: internet and time per approved application (stage 3) ----
+
+    private void showRemotePolicyEditor() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        final Button onlineToggle = new Button(this);
+        onlineToggle.setTextSize(14);
+        final TextView onlineHint = new TextView(this);
+        onlineHint.setTextSize(13);
+        onlineHint.setTextColor(0xff4b5870);
+        final Runnable refreshOnline = new Runnable() {
+            @Override public void run() {
+                boolean enabled = database.isKidOnlineAccessEnabled();
+                onlineToggle.setText(enabled
+                        ? "Онлайн-доступ: ВКЛЮЧЁН (нажмите, чтобы выключить)"
+                        : "Онлайн-доступ: ВЫКЛЮЧЕН (нажмите, чтобы включить)");
+                onlineHint.setText(enabled
+                        ? "Интернет получают только приложения с отметкой «Разрешить интернет»."
+                        : "Интернет запрещён всем приложениям, даже отмеченным «Разрешить интернет».");
+            }
+        };
+        refreshOnline.run();
+        onlineToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                database.setKidOnlineAccessEnabled(!database.isKidOnlineAccessEnabled());
+                refreshOnline.run();
+                KidsNetworkGuardService.refreshIfRunning(KidsParentActivity.this);
+            }
+        });
+        content.addView(onlineToggle, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        content.addView(onlineHint);
+
+        final Button syncInterval = new Button(this);
+        syncInterval.setTextSize(14);
+        syncInterval.setText("Интервал синхронизации: " + database.getKidSyncIntervalMinutes() + " мин");
+        syncInterval.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showSyncIntervalPicker(syncInterval); }
+        });
+        content.addView(syncInterval, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+
+        TextView listTitle = new TextView(this);
+        listTitle.setText("Приложения (нажмите, чтобы настроить)");
+        listTitle.setTextSize(16);
+        listTitle.setTextColor(0xff263653);
+        listTitle.setPadding(0, dp(10), 0, dp(4));
+        content.addView(listTitle);
+
+        List<String> components = database.getKidAllowedAppComponents();
+        if (components.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Сначала отметьте разрешённые приложения в списке ниже и нажмите «Сохранить разрешения».");
+            empty.setTextSize(14);
+            empty.setTextColor(0xff4b5870);
+            content.addView(empty);
+        }
+        for (final String component : components) {
+            final String label = resolveAppLabel(component);
+            int slash = component.indexOf('/');
+            String pkg = slash > 0 ? component.substring(0, slash) : component;
+            String act = slash > 0 ? component.substring(slash + 1) : "";
+            DatabaseHelper.KidAppPolicy policy = database.getKidAppPolicy(pkg, act);
+            Button row = new Button(this);
+            row.setAllCaps(false);
+            row.setTextSize(14);
+            row.setText(label + "\n" + policySummary(policy));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) { showAppPolicyDialog(component, label); }
+            });
+            content.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this)
+                .setTitle("Интернет и время приложений")
+                .setView(scroll)
+                .setPositiveButton("Готово", null)
+                .show();
+    }
+
+    private String policySummary(DatabaseHelper.KidAppPolicy policy) {
+        String time;
+        if (KidsRemotePolicy.TIME_MODE_UNLIMITED.equals(policy.timeMode)) {
+            time = "без ограничения (общий лимит и расписания действуют)";
+        } else if (KidsRemotePolicy.TIME_MODE_LIMITED.equals(policy.timeMode)) {
+            time = "лимит " + policy.dailyMinutes + " мин/день";
+        } else {
+            time = "не настроено — приложение скрыто";
+        }
+        String internet = policy.internetAllowed ? "интернет разрешён" : "без интернета";
+        return time + " · " + internet;
+    }
+
+    private void showSyncIntervalPicker(final Button syncButton) {
+        final List<Integer> presets = KidsRemotePolicy.SYNC_INTERVAL_PRESETS;
+        final String[] labels = new String[presets.size()];
+        int checked = 0;
+        int current = database.getKidSyncIntervalMinutes();
+        for (int i = 0; i < presets.size(); i++) {
+            labels[i] = presets.get(i) + " минут";
+            if (presets.get(i) == current) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Интервал синхронизации")
+                .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        database.setKidSyncIntervalMinutes(presets.get(which));
+                        syncButton.setText("Интервал синхронизации: " + presets.get(which) + " мин");
+                        dialog.dismiss();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void showAppPolicyDialog(final String component, String label) {
+        int sep = component.indexOf('/');
+        final String pkg = sep > 0 ? component.substring(0, sep) : component;
+        final String act = sep > 0 ? component.substring(sep + 1) : "";
+        final DatabaseHelper.KidAppPolicy existing = database.getKidAppPolicy(pkg, act);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(8), dp(20), dp(4));
+
+        final CheckBox internet = new CheckBox(this);
+        internet.setText("Разрешить интернет (если онлайн-доступ включён)");
+        internet.setTextSize(15);
+        internet.setChecked(existing.internetAllowed);
+        content.addView(internet);
+
+        final RadioGroup modes = new RadioGroup(this);
+        final RadioButton hidden = new RadioButton(this);
+        hidden.setText("Не настроено (приложение скрыто)");
+        hidden.setId(View.generateViewId());
+        final RadioButton unlimited = new RadioButton(this);
+        unlimited.setText("Без ограничения (общий лимит и расписания действуют)");
+        unlimited.setId(View.generateViewId());
+        final RadioButton limited = new RadioButton(this);
+        limited.setText("Ограничить по времени");
+        limited.setId(View.generateViewId());
+        modes.addView(hidden);
+        modes.addView(unlimited);
+        modes.addView(limited);
+        content.addView(modes);
+
+        final EditText minutes = new EditText(this);
+        minutes.setSingleLine(true);
+        minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
+        minutes.setHint("Минут в день (1–1440)");
+        if (existing.dailyMinutes > 0) minutes.setText(String.valueOf(existing.dailyMinutes));
+        content.addView(minutes, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
+
+        if (KidsRemotePolicy.TIME_MODE_UNLIMITED.equals(existing.timeMode)) {
+            modes.check(unlimited.getId());
+        } else if (KidsRemotePolicy.TIME_MODE_LIMITED.equals(existing.timeMode)) {
+            modes.check(limited.getId());
+        } else {
+            modes.check(hidden.getId());
+        }
+        final Runnable syncMinutesState = new Runnable() {
+            @Override public void run() {
+                minutes.setEnabled(modes.getCheckedRadioButtonId() == limited.getId());
+            }
+        };
+        modes.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(RadioGroup group, int checkedId) {
+                syncMinutesState.run();
+            }
+        });
+        syncMinutesState.run();
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(label)
+                .setView(content)
+                .setPositiveButton("Сохранить", null)
+                .setNegativeButton("Отмена", null)
+                .create();
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override public void onShow(DialogInterface d) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                        .setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View view) {
+                                int checkedId = modes.getCheckedRadioButtonId();
+                                String mode;
+                                int daily = 0;
+                                if (checkedId == unlimited.getId()) {
+                                    mode = KidsRemotePolicy.TIME_MODE_UNLIMITED;
+                                } else if (checkedId == limited.getId()) {
+                                    String value = minutes.getText().toString().trim();
+                                    int parsed = -1;
+                                    try {
+                                        parsed = value.length() == 0 ? -1 : Integer.parseInt(value);
+                                    } catch (NumberFormatException ignored) {
+                                        parsed = -1;
+                                    }
+                                    if (parsed <= 0 || parsed > 1440) {
+                                        Toast.makeText(KidsParentActivity.this,
+                                                "Укажите число минут от 1 до 1440.",
+                                                Toast.LENGTH_SHORT).show();
+                                        return;
+                                    }
+                                    mode = KidsRemotePolicy.TIME_MODE_LIMITED;
+                                    daily = parsed;
+                                } else {
+                                    mode = KidsRemotePolicy.TIME_MODE_NOT_CONFIGURED;
+                                }
+                                database.setKidAppPolicy(pkg, act, internet.isChecked(), mode, daily);
+                                KidsNetworkGuardService.refreshIfRunning(KidsParentActivity.this);
+                                Toast.makeText(KidsParentActivity.this, "Сохранено.",
+                                        Toast.LENGTH_SHORT).show();
+                                dialog.dismiss();
+                                showRemotePolicyEditor();
+                            }
+                        });
+            }
+        });
+        dialog.show();
+    }
+
+    // ---- VPN network guard: system consent and status (stage 3) ----
+
+    private void showNetworkFilterDialog() {
+        boolean running = KidsNetworkGuardService.isRunning();
+        Intent consent = VpnService.prepare(this);
+        String message = "Локальный сетевой фильтр (VPN) отбрасывает трафик приложений, "
+                + "которым интернет не разрешён. Разрешённые приложения и системные "
+                + "исключения работают через обычную сеть.\n\n"
+                + "Статус фильтра: " + (running ? "активен" : "не активен") + ".\n"
+                + "Системное разрешение на VPN: " + (consent == null ? "выдано" : "нужно выдать") + ".\n\n"
+                + "Пока фильтр не активен, запуск приложений из детского экрана блокируется.";
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Сетевой фильтр (VPN)")
+                .setMessage(message)
+                .setNegativeButton("Закрыть", null);
+        if (running) {
+            builder.setPositiveButton("Остановить фильтр", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    KidsNetworkGuardService.stop(KidsParentActivity.this);
+                    Toast.makeText(KidsParentActivity.this,
+                            "Сетевой фильтр остановлен.", Toast.LENGTH_SHORT).show();
+                }
+            });
+        } else {
+            builder.setPositiveButton("Включить фильтр", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    requestNetworkFilterStart();
+                }
+            });
+        }
+        builder.show();
+    }
+
+    private void requestNetworkFilterStart() {
+        Intent consent = VpnService.prepare(this);
+        if (consent != null) {
+            startActivityForResult(consent, REQUEST_VPN_CONSENT);
+        } else {
+            launchNetworkGuardService();
+        }
+    }
+
+    private void launchNetworkGuardService() {
+        try {
+            KidsNetworkGuardService.start(this);
+            Toast.makeText(this, "Сетевой фильтр запускается. Проверьте статус в этом разделе.",
+                    Toast.LENGTH_LONG).show();
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "Не удалось запустить сетевой фильтр.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private int dp(int value) {
