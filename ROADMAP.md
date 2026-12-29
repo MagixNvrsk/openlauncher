@@ -1,6 +1,6 @@
 # KidsHome — Roadmap and risk register
 
-**Статус:** обновлено 2026-12-27. Этап 0 выполнен в ветке `kids-home/stage0-minsdk29`: `minSdk 29`; ветки API < 29 удалены в коде KidsHome (сервис, утилиты, приёмники, UI), bool-ресурсы ролей убраны; унаследованный код OpenLauncher/opoc — отдельной очисткой; remote scope (этапы 1–10) не реализован. Документы: [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md).
+**Статус:** обновлено 2026-12-29. Этап 0 смержен (PR #32): `minSdk 29`, ветки API < 29 удалены в коде KidsHome, bool-ресурсы ролей убраны; этап 1 — прототип VPN-фильтра (`KidsNetworkGuardService`, `KidsNetworkPolicy`) и Device Admin Receiver (`KidsDeviceAdminReceiver`) в коде, CI-verified, device verification не выполнена; унаследованный код OpenLauncher/opoc — отдельной очисткой; remote scope (этапы 2–10) не реализован. Документы: [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md).
 
 Легенда: **Implemented** — код/сборка; **CI-verified** — GitHub Actions; **Device-verified** — проверено на устройстве; **Open** — не сделано; **Future** — зафиксировано, не реализуется.
 
@@ -17,12 +17,12 @@
 - KidsHome Remote — отдельный AGPL-3.0 APK на RustDesk с VDS-сервером.
 - Доступ к приватным данным: не передавать PIN, SMS, контакты, звонки, экран, трафик.
 
-## 2. Этапы реализации (этап 0 — Implemented/CI-verified; этапы 1–10 — Open)
+## 2. Этапы реализации (этап 0 — Implemented/CI-verified; этап 1 — прототип Implemented/CI-verified, device verification pending; этапы 2–10 — Open)
 
 | Этап | Работы | Оценка |
 |---|---|---:|
 | 0 | **Выполнено (ветка `kids-home/stage0-minsdk29`):** `version_minSdk = 29`; удалены ветки API < 29 в коде KidsHome (сервис, утилиты, приёмники, UI); убраны bool-ресурсы ролей (манифест без `@bool`); унаследованный код OpenLauncher/opoc — отдельной очисткой; документация обновлена | 1–2 дня |
-| 1 | Прототип VPN и Device Owner на реальном чистом устройстве | 3–5 дней |
+| 1 | **Прототип в коде (CI-verified, device verification не выполнена):** `KidsNetworkPolicy` (системные исключения + выбор блокируемых, unit-тесты), `KidsNetworkGuardService` (VpnService: tun с `addAllowedApplication`, split tunneling, уведомление, `onRevoke`), `KidsDeviceAdminReceiver`; манифест: `INTERNET`, VpnService, receiver. Проверка на реальном чистом устройстве — открыта | 3–5 дней |
 | 2 | Локальная БД/SQLite: `internet_allowed`, `time_mode`, `online_access_enabled`, интервал синхронизации; скрытие `not_configured` | 6–8 дней |
 | 3 | Родительский UI (PIN): интернет/время, VPN-разрешение/статус, запрет запуска при неактивном VPN | 5–7 дней |
 | 4 | Production VPN + Device Owner: Lock Task, always-on VPN, ограничения, пауза/деактивация, перезагрузка | 6–10 дней |

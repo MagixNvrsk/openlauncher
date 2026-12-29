@@ -1,6 +1,6 @@
 # KidsHome — описание функций
 
-**Статус:** описаны реализованные функции текущего `master` и согласованный объём удалённого родительского контроля (2026-12-27; этап 0 — `minSdk 29` — выполнен в ветке `kids-home/stage0-minsdk29`, remote scope не реализован). ТЗ: [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md). Спецификация: [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md).
+**Статус:** описаны реализованные функции текущего `master` и согласованный объём удалённого родительского контроля (2026-12-27; этап 0 (`minSdk 29`) выполнен и смержен, этап 1 — прототип VPN/DO в коде (device verification не выполнена), remote scope не реализован). ТЗ: [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md). Спецификация: [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md).
 
 ## 1. Назначение и роли
 

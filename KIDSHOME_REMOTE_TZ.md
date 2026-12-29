@@ -1,6 +1,6 @@
 # KidsHome Remote — техническое задание
 
-**Статус:** согласовано 2026-12-27; реализация не начата. Связанные документы: [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [AGENT.md](AGENT.md).
+**Статус:** согласовано 2026-12-27; этап 0 выполнен, этап 1 — прототип VPN-фильтра и Device Admin Receiver в коде (CI-verified), device verification не выполнена; остальные этапы не начаты. Связанные документы: [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [AGENT.md](AGENT.md).
 
 ## 1. Зафиксированные решения
 

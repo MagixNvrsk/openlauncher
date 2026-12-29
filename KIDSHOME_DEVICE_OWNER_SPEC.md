@@ -1,6 +1,6 @@
 # KidsHome — Device Owner / DPC lock-down specification
 
-**Статус:** согласовано владельцем 2026-12-27; реализация не начата. Заменяет черновик от 2026-12-19 в части открытых решений.  
+**Статус:** согласовано владельцем 2026-12-27; этап 1 — прототип в коде (`KidsDeviceAdminReceiver`, `KidsNetworkGuardService`), CI-verified; device verification не выполнена; Lock Task / always-on VPN / ограничения — этап 4. Заменяет черновик от 2026-12-19 в части открытых решений.  
 **Связанные документы:** [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md), [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md).
 
 ## 1. Цель
