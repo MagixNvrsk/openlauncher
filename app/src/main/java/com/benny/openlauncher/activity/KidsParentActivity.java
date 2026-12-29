@@ -2977,11 +2977,17 @@ public final class KidsParentActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View view) {
                         boolean ok = applyDeviceOwnerPolicy();
-                        Toast.makeText(KidsParentActivity.this, ok
-                                ? "Политика Device Owner применена."
-                                : "Device Owner не активен: сначала назначьте его через ADB "
-                                + "на сброшенном устройстве.",
-                                Toast.LENGTH_LONG).show();
+                        String text;
+                        if (ok) {
+                            text = "Политика Device Owner применена.";
+                        } else if (!KidsDeviceOwnerManager.isDeviceOwner(KidsParentActivity.this)) {
+                            text = "Device Owner не активен: сначала назначьте его через ADB "
+                                    + "на сброшенном устройстве.";
+                        } else {
+                            text = "Политика не применена: сначала выдайте системное разрешение "
+                                    + "на VPN в разделе «Сетевой фильтр (VPN)».";
+                        }
+                        Toast.makeText(KidsParentActivity.this, text, Toast.LENGTH_LONG).show();
                         dialog.dismiss();
                         showDeviceOwnerSection();
                     }
