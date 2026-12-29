@@ -106,7 +106,7 @@ public final class KidsDeviceOwnerManager {
             manager.setAlwaysOnVpnPackage(admin, context.getPackageName(),
                     KidsDeviceOwnerPolicy.alwaysOnVpnLockdownEnabled());
             return true;
-        } catch (RuntimeException error) {
+        } catch (Exception error) {
             return false;
         }
     }
@@ -180,7 +180,7 @@ public final class KidsDeviceOwnerManager {
             manager.clearDeviceOwnerApp(context.getPackageName());
             setPaused(context, false);
             return true;
-        } catch (RuntimeException error) {
+        } catch (Exception error) {
             return false;
         }
     }
