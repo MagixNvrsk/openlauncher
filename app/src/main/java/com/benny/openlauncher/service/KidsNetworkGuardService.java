@@ -15,6 +15,7 @@ import com.benny.openlauncher.R;
 import com.benny.openlauncher.activity.KidsHomeActivity;
 import com.benny.openlauncher.util.KidsNetworkPolicy;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -167,7 +168,7 @@ public final class KidsNetworkGuardService extends VpnService {
         if (tunnel != null) {
             try {
                 tunnel.close();
-            } catch (RuntimeException ignored) { }
+            } catch (IOException ignored) { }
             tunnel = null;
         }
     }
