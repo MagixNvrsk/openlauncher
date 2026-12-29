@@ -821,12 +821,10 @@ public final class KidsParentActivity extends Activity {
         root.addView(searchInput, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
 
-        ScrollView scroll = new ScrollView(this);
         appList = new LinearLayout(this);
         appList.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(appList);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(appList, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button save = new Button(this);
         save.setText("Сохранить разрешения");
@@ -837,7 +835,12 @@ public final class KidsParentActivity extends Activity {
             @Override public void onClick(View view) { saveCurrentGroup(); }
         });
 
-        setContentView(root);
+        // The whole parent settings page scrolls: on a phone screen the buttons above
+        // (policy editor, VPN filter, limits, groups) do not all fit at once.
+        ScrollView pageScroll = new ScrollView(this);
+        pageScroll.setFillViewport(true);
+        pageScroll.addView(root);
+        setContentView(pageScroll);
         loadLaunchableApps();
         if (groupIds.isEmpty()) {
             Toast.makeText(this, "Не удалось создать группы.", Toast.LENGTH_LONG).show();
