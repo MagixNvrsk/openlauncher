@@ -100,11 +100,9 @@ public final class KidsDeviceOwnerManager {
                     approvedPackages, context.getPackageName(), remoteAllowed);
             manager.setLockTaskPackages(admin, packages.toArray(new String[0]));
             manager.setLockTaskFeatures(admin, KidsDeviceOwnerPolicy.lockTaskFeatures());
-            Bundle restrictions = new Bundle();
             for (String key : KidsDeviceOwnerPolicy.userRestrictions(Build.VERSION.SDK_INT)) {
-                restrictions.putBoolean(key, true);
+                manager.addUserRestriction(admin, key);
             }
-            manager.addUserRestrictions(admin, restrictions);
             manager.setAlwaysOnVpnPackage(admin, context.getPackageName(),
                     KidsDeviceOwnerPolicy.alwaysOnVpnLockdownEnabled());
             return true;
@@ -173,7 +171,9 @@ public final class KidsDeviceOwnerManager {
         ComponentName admin = adminComponent(context);
         try {
             stopLockTaskSafely(activity);
-            manager.clearUserRestrictions(admin);
+            for (String key : KidsDeviceOwnerPolicy.userRestrictions(Build.VERSION.SDK_INT)) {
+                manager.clearUserRestriction(admin, key);
+            }
             manager.setAlwaysOnVpnPackage(admin, null, false);
             manager.setLockTaskPackages(admin, new String[0]);
             KidsNetworkGuardService.stop(context);
