@@ -6,6 +6,7 @@ import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 
@@ -96,15 +97,22 @@ public final class KidsDeviceOwnerManager {
         if (manager == null) return false;
         ComponentName admin = adminComponent(context);
         try {
+            // Without the system VPN consent always-on VPN cannot establish and, once
+            // DISALLOW_CONFIG_VPN is enforced, the consent dialog no longer works.
+            if (VpnService.prepare(context) != null) return false;
             List<String> packages = KidsDeviceOwnerPolicy.lockTaskPackages(
                     approvedPackages, context.getPackageName(), remoteAllowed);
             manager.setLockTaskPackages(admin, packages.toArray(new String[0]));
             manager.setLockTaskFeatures(admin, KidsDeviceOwnerPolicy.lockTaskFeatures());
+            // Always-on VPN must be configured BEFORE DISALLOW_CONFIG_VPN: when the
+            // restriction is newly enforced, DevicePolicyManagerService.clearUserConfiguredVpns()
+            // revokes VPN authorization for every package except the admin-configured
+            // always-on VPN package (null at that point otherwise) and clears always-on VPN.
+            manager.setAlwaysOnVpnPackage(admin, context.getPackageName(),
+                    KidsDeviceOwnerPolicy.alwaysOnVpnLockdownEnabled());
             for (String key : KidsDeviceOwnerPolicy.userRestrictions(Build.VERSION.SDK_INT)) {
                 manager.addUserRestriction(admin, key);
             }
-            manager.setAlwaysOnVpnPackage(admin, context.getPackageName(),
-                    KidsDeviceOwnerPolicy.alwaysOnVpnLockdownEnabled());
             return true;
         } catch (Exception error) {
             return false;

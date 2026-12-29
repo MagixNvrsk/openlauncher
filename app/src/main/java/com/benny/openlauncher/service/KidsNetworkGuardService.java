@@ -15,6 +15,7 @@ import android.os.ParcelFileDescriptor;
 import com.benny.openlauncher.R;
 import com.benny.openlauncher.activity.KidsHomeActivity;
 import com.benny.openlauncher.util.DatabaseHelper;
+import com.benny.openlauncher.util.KidsDeviceOwnerManager;
 import com.benny.openlauncher.util.KidsNetworkPolicy;
 import com.benny.openlauncher.util.KidsRemotePolicy;
 
@@ -104,6 +105,15 @@ public final class KidsNetworkGuardService extends VpnService {
             return START_NOT_STICKY;
         }
         startForegroundSafe();
+        if (KidsDeviceOwnerManager.isPaused(this)) {
+            // Device Owner pause: always-on VPN may restart this service, but the filter
+            // must stay off until the parent resumes the protected mode.
+            closeTunnel();
+            stopForeground(true);
+            foregroundStarted = false;
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         establishTunnel();
         if (!running) stopSelf();
         return START_STICKY;
