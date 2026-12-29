@@ -22,7 +22,7 @@
 | Этап | Работы | Оценка |
 |---|---|---:|
 | 0 | **Выполнено (ветка `kids-home/stage0-minsdk29`):** `version_minSdk = 29`; удалены ветки API < 29 в коде KidsHome (сервис, утилиты, приёмники, UI); убраны bool-ресурсы ролей (манифест без `@bool`); унаследованный код OpenLauncher/opoc — отдельной очисткой; документация обновлена | 1–2 дня |
-| 1 | **Прототип в коде (CI-verified, device verification не выполнена):** `KidsNetworkPolicy` (системные исключения + выбор блокируемых, unit-тесты), `KidsNetworkGuardService` (VpnService: tun с `addAllowedApplication`, split tunneling, уведомление, `onRevoke`), `KidsDeviceAdminReceiver`; манифест: `INTERNET`, VpnService, receiver. Проверка на реальном чистом устройстве — открыта | 3–5 дней |
+| 1 | **Прототип в коде (CI-verified, device verification не выполнена):** `KidsNetworkPolicy` (системные исключения + выбор блокируемых, unit-тесты), `KidsNetworkGuardService` (VpnService: tun с `addAllowedApplication`, split tunneling, уведомление, `onRevoke`), `KidsDeviceAdminReceiver`; манифест: `INTERNET`, VpnService, receiver. Device-verified на Xiaomi 23129RN51X (Android 16/API 36): APK CI установлен, `dpm set-device-owner` — Device Owner назначен (`KidsDeviceAdminReceiver`), приложение запускается (2026-12-29); VPN-сервис ждёт согласия VPN из UI (этап 3) | 3–5 дней |
 | 2 | Локальная БД/SQLite: `internet_allowed`, `time_mode`, `online_access_enabled`, интервал синхронизации; скрытие `not_configured` | 6–8 дней |
 | 3 | Родительский UI (PIN): интернет/время, VPN-разрешение/статус, запрет запуска при неактивном VPN | 5–7 дней |
 | 4 | Production VPN + Device Owner: Lock Task, always-on VPN, ограничения, пауза/деактивация, перезагрузка | 6–10 дней |
@@ -50,3 +50,10 @@
 **Историческая матрица baseline (API 21/24/29/33/34/35, OEM):** HOME, Usage Access/FGS, лимиты/расписания/доп.время, монитор, PIN, звонки/SMS/MMS, Screen Pinning, обои — все строки пусты, device verification не выполнена.
 
 **Future (не реализовывать без решения):** VPN B (`lockdownEnabled=true` + forwarding/NAT), QR/NFC provisioning, targetSdk 35/36, отдельный offline flavor, веб-кабинет/APK родителя, несколько устройств на ребёнка, release pipeline/подпись/публикация, очистка legacy/модуляризация UI, локализация hard-coded строк, branch cleanup.
+
+## 5. Телефон и проверка на устройстве (2026-12-29)
+
+- **Подключённый телефон (постоянно):** Xiaomi **23129RN51X**, Android 16 (API 36), сборка `16.V816.0.6.0.WGRRUXM` (HyperOS/MIUI V140); adb-серийник `7TJRHA9H5999LZM7`; adb — `C:\Users\Админ\PlatformTools\platform-tools\adb.exe` (platform-tools 37.0.3). Телефон остаётся подключённым к компьютеру.
+- **Правило владельца (2026-12-29):** после каждого выполненного шага сразу, без вопросов и отдельной команды, проверять результат на телефоне (установка APK из CI, запуск, logcat, dpm и т.п.). Все важные факты, результаты проверок и решения автоматически записывать в `ROADMAP.md`.
+- **Проверка этапа 1 (2026-12-29):** установлен debug APK из CI (master run #234, package `com.benny.openlauncher.nightly.debug`); `dpm set-device-owner com.benny.openlauncher.nightly.debug/com.benny.openlauncher.receivers.KidsDeviceAdminReceiver` → Success; `dpm list-owners`: User 0 — DeviceOwner, Affiliated; приложение запускается (KidsHomeActivity), падений в logcat нет.
+- **VPN-сервис:** прямой запуск из `adb shell` запрещён (требует `android.permission.BIND_VPN_SERVICE`) — нужно согласие VPN из UI приложения (`VpnService.prepare`), это этап 3. Проверка VPN на устройстве — после появления UI-кнопки.
