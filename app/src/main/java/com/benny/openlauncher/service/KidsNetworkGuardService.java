@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -13,7 +14,9 @@ import android.os.ParcelFileDescriptor;
 
 import com.benny.openlauncher.R;
 import com.benny.openlauncher.activity.KidsHomeActivity;
+import com.benny.openlauncher.util.DatabaseHelper;
 import com.benny.openlauncher.util.KidsNetworkPolicy;
+import com.benny.openlauncher.util.KidsRemotePolicy;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -55,6 +58,24 @@ public final class KidsNetworkGuardService extends VpnService {
         return running;
     }
 
+    /** Starts the guard after the parent granted the system VPN consent. */
+    public static void start(Context context) {
+        context.startForegroundService(new Intent(context, KidsNetworkGuardService.class));
+    }
+
+    /** Stops the guard and closes the blocking tunnel. */
+    public static void stop(Context context) {
+        context.stopService(new Intent(context, KidsNetworkGuardService.class));
+    }
+
+    /** Rebuilds the tunnel with the current policy while the guard is running. */
+    public static void refreshIfRunning(Context context) {
+        if (!running) return;
+        try {
+            context.startService(new Intent(context, KidsNetworkGuardService.class));
+        } catch (RuntimeException ignored) { }
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         createNotificationChannel();
@@ -63,6 +84,7 @@ public final class KidsNetworkGuardService extends VpnService {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         startForegroundSafe();
         establishTunnel();
+        if (!running) stopSelf();
         return START_STICKY;
     }
 
@@ -139,7 +161,6 @@ public final class KidsNetworkGuardService extends VpnService {
             running = false;
             tunnel = null;
         }
-        if (!running) stopSelf();
     }
 
     private List<String> computeBlockedPackages() {
@@ -159,8 +180,20 @@ public final class KidsNetworkGuardService extends VpnService {
                 }
             }
         } catch (RuntimeException ignored) { }
+        List<String> allowedOnline = Collections.emptyList();
+        DatabaseHelper database = null;
+        try {
+            database = new DatabaseHelper(this);
+            allowedOnline = KidsRemotePolicy.onlineAllowedPackages(
+                    database.isKidOnlineAccessEnabled(), database.getKidOnlineAllowedPackages());
+        } catch (RuntimeException ignored) {
+        } finally {
+            if (database != null) {
+                try { database.close(); } catch (RuntimeException ignored) { }
+            }
+        }
         return KidsNetworkPolicy.selectBlockedPackages(launchableUserPackages,
-                Collections.<String>emptyList(), getPackageName());
+                allowedOnline, getPackageName());
     }
 
     private void closeTunnel() {

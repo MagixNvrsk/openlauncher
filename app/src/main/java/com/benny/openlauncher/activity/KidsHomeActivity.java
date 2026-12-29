@@ -37,8 +37,10 @@ import android.widget.Toast;
 import com.benny.openlauncher.model.App;
 import com.benny.openlauncher.util.DatabaseHelper;
 import com.benny.openlauncher.util.KidsParentPin;
+import com.benny.openlauncher.util.KidsRemotePolicy;
 import com.benny.openlauncher.util.KidsScreenPinning;
 import com.benny.openlauncher.util.KidsTimeLimitPolicy;
+import com.benny.openlauncher.service.KidsNetworkGuardService;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
 
 import java.util.ArrayList;
@@ -326,8 +328,28 @@ public final class KidsHomeActivity extends Activity {
         return tile;
     }
 
-    /** Enforces saved daily quotas before an approved app can be launched. */
+    /**
+     * Enforces the active network guard, per-app remote time mode and saved daily
+     * quotas before an approved app can be launched.
+     */
     private boolean isLaunchAllowed(String component, String appLabel) {
+        int separator = component.indexOf('/');
+        String packageName = separator > 0 ? component.substring(0, separator) : component;
+        String activityName = separator > 0 ? component.substring(separator + 1) : "";
+        DatabaseHelper.KidAppPolicy policy = database.getKidAppPolicy(packageName, activityName);
+        if (!KidsRemotePolicy.isAppVisible(policy.timeMode)) {
+            // not_configured apps are hidden; refuse a stale tile as well.
+            return false;
+        }
+        if (!KidsNetworkGuardService.isRunning()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Сетевой фильтр не активен")
+                    .setMessage("Сетевой фильтр KidsHome выключен, поэтому запуск приложений "
+                            + "запрещён. Попросите родителей включить его в настройках KidsHome.")
+                    .setPositiveButton("Понятно", null)
+                    .show();
+            return false;
+        }
         String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
                 .format(new Date(System.currentTimeMillis()));
         DatabaseHelper.KidTimeLimit totalRow = database.getKidTimeLimit("total", "all");
@@ -336,12 +358,15 @@ public final class KidsHomeActivity extends Activity {
                 : database.getKidTimeLimit("group", String.valueOf(groupId));
         DatabaseHelper.KidTimeLimit appRow = database.getKidTimeLimit("app", component);
         KidsTimeLimitPolicy.Limit total = toPolicyLimit(totalRow, database.getKidApprovedExtraMinutes(day, "total", "all"));
-        KidsTimeLimitPolicy.Limit group = toPolicyLimit(groupRow, groupId < 0 ? 0 : database.getKidApprovedExtraMinutes(day, "group", String.valueOf(groupId)));
-        KidsTimeLimitPolicy.Limit app = toPolicyLimit(appRow, database.getKidApprovedExtraMinutes(day, "app", component));
+        KidsTimeLimitPolicy.Limit legacyGroup = toPolicyLimit(groupRow, groupId < 0 ? 0 : database.getKidApprovedExtraMinutes(day, "group", String.valueOf(groupId)));
+        KidsTimeLimitPolicy.Limit group = KidsRemotePolicy.groupLimitForMode(policy.timeMode, legacyGroup);
+        KidsTimeLimitPolicy.Limit legacyApp = toPolicyLimit(appRow, 0);
+        KidsTimeLimitPolicy.Limit app = KidsRemotePolicy.appLimitForMode(component, policy.timeMode,
+                policy.dailyMinutes, legacyApp,
+                database.getKidApprovedExtraMinutes(day, "app", component));
         int usedTotal = database.getKidTotalUsageSeconds(day);
         int usedGroup = groupId < 0 ? 0 : database.getKidGroupUsageSeconds(day, groupId);
-        int usedApp = database.getKidUsageSeconds(day,
-                component.substring(0, component.indexOf('/')));
+        int usedApp = database.getKidUsageSeconds(day, packageName);
         Calendar now = Calendar.getInstance();
         int dayOfWeek = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7;
         int minuteOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
