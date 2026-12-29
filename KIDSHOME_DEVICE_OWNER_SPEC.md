@@ -1,6 +1,6 @@
 # KidsHome — Device Owner / DPC lock-down specification
 
-**Статус:** согласовано владельцем 2026-12-27; этап 1 — прототип в коде (`KidsDeviceAdminReceiver`, `KidsNetworkGuardService`), CI-verified; device verification не выполнена; Lock Task / always-on VPN / ограничения — этап 4. Заменяет черновик от 2026-12-19 в части открытых решений.  
+**Статус:** согласовано владельцем 2026-12-27; этап 1 — прототип в коде (`KidsDeviceAdminReceiver`, `KidsNetworkGuardService`), CI-verified, device verification не выполнена; этап 4 (Lock Task / always-on VPN / ограничения / пауза-деактивация) — реализован, CI-verified и Device-verified 2026-12-29 на Xiaomi 23129RN51X (Android 16/API 36), подробности — в [ROADMAP.md](ROADMAP.md) §5; остальная матрица API/OEM не проверена. Заменяет черновик от 2026-12-19 в части открытых решений.  
 **Связанные документы:** [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md), [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md).
 
 ## 1. Цель

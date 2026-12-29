@@ -94,7 +94,7 @@ KidsHome — детский Android-лаунчер: ребёнок видит т
 | Звонки/SMS/MMS, Screen Pinning | Реализовано, CI, device verification pending | + Device Owner Lock Task |
 | Интернет по приложениям | Нет | Запланировано |
 | Локальный VPN-фильтр | Нет | Запланировано |
-| Device Owner + always-on VPN | Черновик | Запланировано |
+| Device Owner + always-on VPN | Реализовано (PR #45–#47), CI, device-verified 2026-12-29 (Android 16/API 36) | Реализовано (этап 4) |
 | Синхронизация с VDS | Нет | Запланировано |
 | MAX-бот, админ-кабинет | Нет | Запланировано |
 | KidsHome Remote (RustDesk) | Нет | Запланировано, отдельное приложение |
