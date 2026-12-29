@@ -793,6 +793,22 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         return packages;
     }
 
+    /** Distinct packages of approved applications (Device Owner Lock Task allowlist). */
+    public List<String> getKidApprovedPackageNames() {
+        List<String> packages = new ArrayList<>();
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT DISTINCT package_name FROM kid_allowed_apps ORDER BY package_name ASC", null);
+        try {
+            while (cursor.moveToNext()) {
+                String packageName = cursor.getString(0);
+                if (packageName != null && packageName.length() > 0) packages.add(packageName);
+            }
+        } finally {
+            cursor.close();
+        }
+        return packages;
+    }
+
     private String getKidRemoteSetting(String key, String defaultValue) {
         Cursor cursor = getReadableDatabase().rawQuery(
                 "SELECT value FROM kid_remote_settings WHERE key = ?", new String[]{key});
