@@ -1,0 +1,34 @@
+[Unit]
+Description=KidsHome API (kids-api.nexserv.ru)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kidsapi
+Group=kidsapi
+WorkingDirectory=/opt/kids-api
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Europe/Moscow
+EnvironmentFile=/etc/kids-api/env
+ExecStart=/usr/bin/python3 -m kids_api --host 127.0.0.1 --port 8094
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/opt/kids-api/data
+MemoryMax=128M
+TasksMax=64
+LimitNOFILE=4096
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

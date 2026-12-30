@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+source /usr/local/lib/vps-backup/common.sh
+ITEM_KIND="service"
+ITEM_NAME="kids-api"
+ITEM_TITLE="KidsHome API (api.nexserv.ru)"
+ITEM_PATHS=( "opt/kids-api" "etc/kids-api" "etc/systemd/system/kids-api.service" "etc/nginx/conf.d/kids-api.conf" )
+ITEM_UNITS=( "kids-api" )
+ITEM_TIMERS=()
+ITEM_NGINX=1
+restore_item "$@"
