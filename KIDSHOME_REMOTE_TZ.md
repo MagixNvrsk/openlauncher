@@ -1,6 +1,6 @@
 # KidsHome Remote — техническое задание
 
-**Статус:** согласовано 2026-12-27; этап 0 выполнен, этап 1 — прототип VPN-фильтра и Device Admin Receiver в коде (CI-verified), device verification не выполнена; остальные этапы не начаты. Связанные документы: [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [AGENT.md](AGENT.md).
+**Статус:** согласовано 2026-12-27; этапы 0–4 выполнены (этапы 2–4 — device-verified 2026-12-29 на Xiaomi 23129RN51X, Android 16); этап 5 (`kids-api`) реализован, CI-verified и развёрнут/проверен на VPS `api.nexserv.ru` 2026-12-30 (подробности — [ROADMAP.md](ROADMAP.md) §6.4, состав API — [server/kids-api/README.md](server/kids-api/README.md)); этапы 6–10 не начаты. Связанные документы: [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md), [KIDSHOME_FEATURES.md](KIDSHOME_FEATURES.md), [KIDSHOME_DEVICE_OWNER_SPEC.md](KIDSHOME_DEVICE_OWNER_SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [AGENT.md](AGENT.md).
 
 ## 1. Зафиксированные решения
 
@@ -12,7 +12,7 @@
 - **Device Owner:** активация только через ADB на чистом/сброшенном устройстве; Lock Task + always-on VPN; PIN-пауза/деактивация. QR/NFC provisioning — будущая опция.
 - **Синхронизация:** по умолчанию 15–30 мин; родитель выбирает 15/30/60/120/240 мин (минимум 15); после запроса времени — polling 30 с в течение 10 мин. Сервер — источник истины; локальные изменения без сети уходят как новая версия, при конфликте побеждает сервер.
 - **Аккаунты:** несколько семей, несколько родителей в семье (общие дети/устройства), несколько детей; строгая изоляция тенантов; действия в аудите 90 дней.
-- **Сервер:** `api.nexserv.ru`, отдельный TLS-сертификат; лёгкий `kids-api` за nginx, 127.0.0.1:8093, Python + SQLite (WAL), systemd, 1 vCPU / 1 ГБ RAM. Бэкап БД через систему VDS.
+- **Сервер:** `api.nexserv.ru`, отдельный TLS-сертификат; лёгкий `kids-api` за nginx, 127.0.0.1:8094 (8093 на VPS занят `game-fetch`), Python + SQLite (WAL), systemd, 1 vCPU / 1 ГБ RAM. Бэкап БД через систему VDS.
 - **Бот:** отдельный MAX-бот `kids-bot` с отдельным токеном/процессом. Неизвестный MAX ID создаёт заявку; бот отвечает «Заявка отправлена администратору»; админ активирует или отклоняет в кабинете.
 - **Админ-кабинет:** `admin.nexserv.ru`, отдельный сертификат; логин + пароль + TOTP; роли `superadmin`, `support`; видит учётные записи, статусы, аудит; политики только для поддержки; без SMS, экрана, PIN, контактов и звонков.
 - **Код привязки:** 10 минут, одноразовый.
@@ -55,10 +55,10 @@
 
 ## 3. Сервер, данные, API
 
-- **Инфраструктура:** `kids-api.service` (Python 3 + SQLite WAL, 1 процесс, `MemoryMax≈128M`, localhost:8094; порт 8093 на VPS занят `game-fetch`), `kids-bot.service` (MAX-бот). nginx: `api.*` и `admin.*` на HTTPS 443 с отдельными сертификатами Let's Encrypt, rate limit, лимит тела, security headers; новых портов нет. БД `/var/lib/kids-api/kids.db`; бэкап существующей системой VDS.
+- **Инфраструктура:** `kids-api.service` (Python 3 + SQLite WAL, 1 процесс, `MemoryMax≈128M`, localhost:8094; порт 8093 на VPS занят `game-fetch`), `kids-bot.service` (MAX-бот). nginx: `api.*` и `admin.*` на HTTPS 443 с отдельными сертификатами Let's Encrypt, rate limit, лимит тела, security headers; новых портов нет. БД `/opt/kids-api/data/kids.db` (фактически, чтобы попадала в SQLite-снимки бэкапов VDS); бэкап существующей системой VDS (`backup-service-kids-api`).
 - **Таблицы SQLite:** `families`, `parents(max_user_id UNIQUE, family_id)`, `parent_requests`, `children`, `devices(token_hash, policy_version, online_access_enabled, last_sync_at, vpn_state, do_state, app_version, sync_interval_minutes)`, `pairing_codes`, `policies(device_id, version, payload_json)`, `time_requests(client_uuid UNIQUE, status, decided_by, decided_at)`, `admin_users(password_hash, totp_secret, role)`, `audit_log(actor_type, actor_id, action, entity, metadata_json, created_at)`.
 - **Локальная KidsHome SQLite (аддитивно после v5):** сетевые правила, `time_mode`, `daily_minutes`, remote-настройки (`device_id`, токен, `policy_version`, `sync_interval`, `last_sync`, `online_access_enabled`), маппинг `client_uuid`; данные и layout сохраняются.
-- **API (черновик):** `POST /v1/device/enroll` → `{device_id, token, policy_version, sync_interval_minutes}`; `POST /v1/device/sync` (Bearer) с `policy_version`, `vpn_state`, `do_state`, `pending_requests[]` → `policy`, `decisions[]`; `POST /v1/device/unenroll`. Внутренние эндпоинты бота/админа (localhost + токен): заявки, дети/устройства, коды привязки, политики, решения времени, роли, аудит. Политика: `online_access_enabled`, `sync_interval_minutes`, `apps[{package, activity, approved, internet_allowed, time_mode, daily_minutes, group_id, schedule_json}]`, `groups`, `limits`, `extra_time_grants`.
+- **API (черновик):** `POST /v1/device/enroll` → `{device_id, token, policy_version, sync_interval_minutes}`; `POST /v1/device/sync` (Bearer) с `policy_version`, `vpn_state`, `do_state`, `pending_requests[]` → `policy`, `decisions[]`; `POST /v1/device/unenroll`. Внутренние эндпоинты бота/админа (localhost + токен): заявки, дети/устройства, коды привязки, политики, решения времени, роли, аудит. Политика: `online_access_enabled`, `sync_interval_minutes`, `apps[{package, activity, approved, internet_allowed, time_mode, daily_minutes, group_id, schedule_json}]`, `groups`, `limits`, `extra_time_grants`. Реализованные эндпоинты (публичные `/v1/…` и внутренние `/internal/v1/…`), схема БД и тесты — в [server/kids-api/README.md](server/kids-api/README.md) и `server/kids-api/kids_api/`.
 
 ## 4. Безопасность и приватность
 
