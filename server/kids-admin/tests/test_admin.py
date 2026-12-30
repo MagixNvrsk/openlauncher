@@ -221,6 +221,14 @@ class AdminTestCase(unittest.TestCase):
         self.assertEqual(json.loads(body)["status"], "ok")
         self.assertIn("application/json", headers.get("content-type", ""))
 
+        status, body, headers = client.request("HEAD", "/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, "")
+        status, body, headers = client.request("HEAD", "/login")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, "")
+        self.assertIn("max-age=3600", headers.get("set-cookie", "").lower())
+
         status, body, headers = client.request("GET", "/login")
         self.assertEqual(status, 200)
         self.assertIn("Вход в админ-кабинет", body)
