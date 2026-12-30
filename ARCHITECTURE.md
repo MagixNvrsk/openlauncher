@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — KidsHome
 
-> **Статус:** базовая архитектура текущего `master` + утверждённая целевая архитектура remote scope 2026-12-27 (реализация не начата). Для remote scope авторитетно [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md); этот файл — краткая карта компонентов.
+> **Статус:** базовая архитектура + архитектура remote scope 2026-12-27 (реализовано 2026-12-30: этапы 2–9; статусы проверок — [ROADMAP.md](ROADMAP.md)). Для remote scope авторитетно [KIDSHOME_REMOTE_TZ.md](KIDSHOME_REMOTE_TZ.md); этот файл — краткая карта компонентов.
 
 ## 1. Текущий baseline (2026-12-20)
 
@@ -11,7 +11,7 @@
 - Манифест: PIN-защищённые настройки; SMS/CallScreening/SMS-deliver компоненты и default SMS role; Screen Pinning; runtime permissions по включению функции; Android backup выключен; `<queries>` MAIN/LAUNCHER; `QUERY_ALL_PACKAGES` запрещён.
 - CI: `.github/workflows/kidshome-baseline.yml`, debug APK + unit tests + lint; 8 test classes / 75 tests; device verification большинства функций открыта.
 
-## 2. Целевая архитектура remote scope (planned)
+## 2. Архитектура remote scope (реализовано 2026-12-30)
 
 ### 2.1. Локальная политика и БД
 

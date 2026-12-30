@@ -2,7 +2,7 @@
 
 KidsHome — детский Android-лаунчер с родительским контролем (форк OpenLauncher, Java, `com.benny.openlauncher`). Ребёнок видит только одобренные приложения, лимиты, расписания и разрешённые контакты; родитель защищает настройки PIN.
 
-## Approved remote scope — 2026-12-27 (implementation not started)
+## Approved remote scope — 2026-12-27 (этапы 0–9 реализованы; этап 10 — в работе; статусы — [ROADMAP.md](ROADMAP.md))
 
 Владелец утвердил следующий объём: один APK KidsHome с онлайн-функциями, выключенными по умолчанию; `minSdk 29`, `compileSdk 36`, `targetSdk 29`; интернет и время по приложениям (`not_configured` / `unlimited` / `limited`); локальный VPN-фильтр; Device Owner с Lock Task и always-on VPN (вариант A); синхронизация с лёгким `kids-api` на VDS; отдельный MAX-бот; админ-кабинет `admin.*`; мультиаккаунтность; отдельное приложение `KidsHome Remote` на RustDesk.
 
@@ -14,7 +14,7 @@ KidsHome — детский Android-лаунчер с родительским �
 - [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md) — продуктовая спецификация;
 - [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [AGENT.md](AGENT.md).
 
-Этап 0 выполнен в ветке `kids-home/stage0-minsdk29` (`minSdk 29`, удалены ветки API < 29 в коде KidsHome и bool-ресурсы ролей; унаследованный код OpenLauncher/opoc — отдельной очисткой); до мержа `master` — базовое состояние (без VPN/DO/remote API), этапы 1–10 не выполнены.
+Этапы 0–9 реализованы и смержены в `master` (VPN-фильтр, Device Owner, kids-api, kids-bot, админ-кабинет, sync-клиент, KidsHome Remote; статусы и проверки — [ROADMAP.md](ROADMAP.md) §2); этап 10 (финальное тестирование, безопасность, CI, документация, выпуск) — в работе. Открытые ограничения: живой сценарий родителя в MAX (нужен второй не-админский MAX-аккаунт), живое подключение KidsHome Remote (у тестового телефона нет сети), полная device-матрица API/OEM и release-подпись.
 
 ## Current baseline (2026-12-20)
 
