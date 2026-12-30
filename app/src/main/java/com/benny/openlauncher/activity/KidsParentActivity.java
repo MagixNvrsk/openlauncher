@@ -48,6 +48,9 @@ import com.benny.openlauncher.util.KidsMmsQuarantinePolicy;
 import com.benny.openlauncher.util.KidsDeviceOwnerManager;
 import com.benny.openlauncher.util.KidsRemotePolicy;
 import com.benny.openlauncher.util.KidsScreenPinning;
+import com.benny.openlauncher.util.KidsSyncManager;
+import com.benny.openlauncher.util.KidsSyncPolicy;
+import com.benny.openlauncher.util.KidsSyncScheduler;
 import com.benny.openlauncher.receivers.KidsDeviceAdminReceiver;
 import com.benny.openlauncher.service.KidsNetworkGuardService;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
@@ -735,6 +738,15 @@ public final class KidsParentActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         remotePolicy.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { showRemotePolicyEditor(); }
+        });
+
+        Button remoteSync = new Button(this);
+        remoteSync.setText("Синхронизация с сервером");
+        remoteSync.setTextSize(15);
+        root.addView(remoteSync, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+        remoteSync.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showRemoteSyncDialog(); }
         });
 
         Button networkFilter = new Button(this);
@@ -2642,6 +2654,175 @@ public final class KidsParentActivity extends Activity {
         Toast.makeText(this, "Разрешения сохранены.", Toast.LENGTH_SHORT).show();
     }
 
+    // ---- Remote sync client: pairing and manual sync (stage 8) ----
+
+    private void showRemoteSyncDialog() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(8), dp(20), dp(4));
+
+        final TextView status = new TextView(this);
+        status.setTextSize(14);
+        status.setTextColor(0xff263653);
+        content.addView(status);
+
+        final Button enrollButton = new Button(this);
+        enrollButton.setText("Привязать по коду");
+        enrollButton.setTextSize(14);
+        content.addView(enrollButton);
+
+        final Button syncButton = new Button(this);
+        syncButton.setText("Синхронизировать сейчас");
+        syncButton.setTextSize(14);
+        content.addView(syncButton);
+
+        final Button unenrollButton = new Button(this);
+        unenrollButton.setText("Отвязать устройство");
+        unenrollButton.setTextSize(14);
+        content.addView(unenrollButton);
+
+        final Runnable refresh = new Runnable() {
+            @Override public void run() {
+                boolean enrolled = KidsSyncManager.isEnrolled(database);
+                StringBuilder builder = new StringBuilder();
+                if (enrolled) {
+                    builder.append("Устройство привязано к семье.\nID: ")
+                            .append(database.getKidDeviceId());
+                    builder.append("\nВерсия политики: ").append(database.getKidPolicyVersion());
+                    long lastSync = database.getKidLastSyncAt();
+                    builder.append("\nПоследняя синхронизация: ");
+                    builder.append(lastSync > 0
+                            ? new SimpleDateFormat("dd.MM.yyyy HH:mm",
+                                    java.util.Locale.getDefault()).format(new Date(lastSync))
+                            : "ещё не было");
+                    String error = database.getKidLastSyncError();
+                    if (error != null && error.length() > 0) {
+                        builder.append("\nОшибка: ").append(error);
+                    }
+                } else {
+                    builder.append("Устройство не привязано — онлайн-функции выключены.\n")
+                            .append("Введите 8-значный код привязки из MAX-бота или ")
+                            .append("админ-кабинета (действует 10 минут).");
+                }
+                status.setText(builder.toString());
+                enrollButton.setVisibility(enrolled ? View.GONE : View.VISIBLE);
+                syncButton.setVisibility(enrolled ? View.VISIBLE : View.GONE);
+                unenrollButton.setVisibility(enrolled ? View.VISIBLE : View.GONE);
+            }
+        };
+        refresh.run();
+
+        enrollButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showRemoteSyncEnrollDialog(refresh); }
+        });
+        syncButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                syncButton.setEnabled(false);
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final String error = KidsSyncManager.syncOnce(
+                                KidsParentActivity.this, database);
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                syncButton.setEnabled(true);
+                                Toast.makeText(KidsParentActivity.this,
+                                        error == null ? "Синхронизация выполнена." : error,
+                                        Toast.LENGTH_LONG).show();
+                                refresh.run();
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        unenrollButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                new AlertDialog.Builder(KidsParentActivity.this)
+                        .setTitle("Отвязать устройство")
+                        .setMessage("Устройство перестанет получать политику с сервера; "
+                                + "локальные настройки останутся. Продолжить?")
+                        .setPositiveButton("Отвязать", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                new Thread(new Runnable() {
+                                    @Override public void run() {
+                                        KidsSyncManager.unenroll(
+                                                KidsParentActivity.this, database);
+                                        runOnUiThread(new Runnable() {
+                                            @Override public void run() {
+                                                Toast.makeText(KidsParentActivity.this,
+                                                        "Устройство отвязано.",
+                                                        Toast.LENGTH_LONG).show();
+                                                refresh.run();
+                                            }
+                                        });
+                                    }
+                                }).start();
+                            }
+                        })
+                        .setNegativeButton("Отмена", null)
+                        .show();
+            }
+        });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this)
+                .setTitle("Синхронизация с сервером")
+                .setView(scroll)
+                .setPositiveButton("Закрыть", null)
+                .show();
+    }
+
+    private void showRemoteSyncEnrollDialog(final Runnable refresh) {
+        final EditText codeInput = new EditText(this);
+        codeInput.setSingleLine(true);
+        codeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        codeInput.setHint("Код привязки (8 цифр)");
+        new AlertDialog.Builder(this)
+                .setTitle("Код привязки")
+                .setMessage("Код создаётся родителем в MAX-боте или администратором в "
+                        + "админ-кабинете и действует 10 минут.")
+                .setView(codeInput)
+                .setPositiveButton("Привязать", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        final String code = codeInput.getText().toString().trim();
+                        if (!KidsSyncPolicy.isValidPairingCode(code)) {
+                            Toast.makeText(KidsParentActivity.this,
+                                    "Введите 8 цифр кода привязки.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        Toast.makeText(KidsParentActivity.this, "Привязка…",
+                                Toast.LENGTH_SHORT).show();
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String error = KidsSyncManager.enroll(
+                                        KidsParentActivity.this, database, code);
+                                if (error == null) {
+                                    KidsSyncScheduler.schedulePeriodic(KidsParentActivity.this);
+                                    String syncError = KidsSyncManager.syncOnce(
+                                            KidsParentActivity.this, database);
+                                    if (syncError != null) {
+                                        error = "Привязано, но синхронизация не удалась: "
+                                                + syncError;
+                                    }
+                                }
+                                final String result = error;
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() {
+                                        Toast.makeText(KidsParentActivity.this,
+                                                result == null ? "Устройство привязано." : result,
+                                                Toast.LENGTH_LONG).show();
+                                        refresh.run();
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     // ---- Remote policy: internet and time per approved application (stage 3) ----
 
     private void showRemotePolicyEditor() {
@@ -2755,6 +2936,7 @@ public final class KidsParentActivity extends Activity {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         database.setKidSyncIntervalMinutes(presets.get(which));
                         syncButton.setText("Интервал синхронизации: " + presets.get(which) + " мин");
+                        KidsSyncScheduler.schedulePeriodic(KidsParentActivity.this);
                         dialog.dismiss();
                     }
                 })

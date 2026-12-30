@@ -40,6 +40,7 @@ import com.benny.openlauncher.util.KidsDeviceOwnerManager;
 import com.benny.openlauncher.util.KidsParentPin;
 import com.benny.openlauncher.util.KidsRemotePolicy;
 import com.benny.openlauncher.util.KidsScreenPinning;
+import com.benny.openlauncher.util.KidsSyncScheduler;
 import com.benny.openlauncher.util.KidsTimeLimitPolicy;
 import com.benny.openlauncher.service.KidsNetworkGuardService;
 import com.benny.openlauncher.service.KidsUsageTrackingService;
@@ -100,6 +101,7 @@ public final class KidsHomeActivity extends Activity {
                 startForegroundService(new Intent(this, KidsUsageTrackingService.class));
             }
             updateScreenPinning();
+            KidsSyncScheduler.onHomeOpened(this);
         }
     }
 
@@ -409,6 +411,7 @@ public final class KidsHomeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Запрос дополнительного времени").setItems(choices, (dialog, which) -> {
             if (which < 0 || which >= minutes.length) return;
             boolean saved = database.createKidTimeRequest(day, scopeType, scopeId, minutes[which]);
+            if (saved) KidsSyncScheduler.requestImmediateSync(this);
             new AlertDialog.Builder(this).setMessage(saved ? "Запрос отправлен родителям." : "Для этого ограничения уже есть ожидающий запрос.")
                     .setPositiveButton("Хорошо", null).show();
         }).setNegativeButton("Отмена", null).show();
