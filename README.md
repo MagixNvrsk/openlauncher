@@ -14,7 +14,7 @@ KidsHome — детский Android-лаунчер с родительским �
 - [KIDSHOME_SPEC.md](KIDSHOME_SPEC.md) — продуктовая спецификация;
 - [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [AGENT.md](AGENT.md).
 
-Этапы 0–9 реализованы и смержены в `master` (VPN-фильтр, Device Owner, kids-api, kids-bot, админ-кабинет, sync-клиент, KidsHome Remote; статусы и проверки — [ROADMAP.md](ROADMAP.md) §2); этап 10 (финальное тестирование, безопасность, CI, документация, выпуск) — в работе. Открытые ограничения: живой сценарий родителя в MAX (нужен второй не-админский MAX-аккаунт), живое подключение KidsHome Remote (у тестового телефона нет сети), полная device-матрица API/OEM и release-подпись.
+Этапы 0–9 реализованы и смержены в `master` (VPN-фильтр, Device Owner, kids-api, kids-bot, админ-кабинет, sync-клиент, KidsHome Remote; статусы и проверки — [ROADMAP.md](ROADMAP.md) §2); этап 10 (финальное тестирование, безопасность, CI, документация, выпуск) — в работе. Открытые ограничения: живое подключение KidsHome Remote (у тестового телефона нет сети), полная device-матрица API/OEM и release-подпись.
 
 ## Current baseline (2026-12-20)
 
