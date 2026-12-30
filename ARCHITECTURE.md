@@ -38,7 +38,7 @@
 ### 2.4. Синхронизация и сервер
 
 - Клиент: pairing-код 10 мин одноразовый → `device_id` + токен (Android Keystore); HTTPS `HttpURLConnection` + `org.json`; `JobScheduler` 15/30/60/120/240 мин (родитель выбирает); после запроса времени polling 30 с/10 мин; транзакционное применение; сервер authoritative; локальные изменения без сети отправляются как новая версия; конфликт → серверная версия; `client_uuid`/идемпотентные решения.
-- VDS: `kids-api` (Python + SQLite WAL, localhost:8093, systemd, `MemoryMax≈128M`) за nginx на `api.nexserv.ru` с отдельным сертификатом; `kids-bot` (отдельный MAX-бот); админ-кабинет на `admin.nexserv.ru` с отдельным сертификатом, login+TOTP, роли `superadmin`/`support`; аудит 90 дней; бэкап SQLite через VDS.
+- VDS: `kids-api` (Python 3 stdlib + SQLite WAL, localhost:8094, systemd `kids-api.service`, `MemoryMax≈128M`, код в `server/kids-api/`) за nginx на `api.nexserv.ru` с отдельным сертификатом (реализовано и развёрнуто 2026-12-30); `kids-bot` (отдельный MAX-бот, этап 6); админ-кабинет на `admin.nexserv.ru` с отдельным сертификатом, login+TOTP, роли `superadmin`/`support` (этап 7); аудит 90 дней; бэкап SQLite через VDS (`backup-service-kids-api`).
 - Таблицы: families, parents, parent_requests, children, devices, pairing_codes, policies, time_requests, admin_users, audit_log. Все запросы tenant-scoped по `family_id`.
 - Приватность: на сервер не уходят PIN, SMS/MMS, контакты, звонки, экран, трафик; аудит и логи без чувствительных данных.
 
@@ -49,5 +49,6 @@
 ## 3. Ключевые файлы и правила изменений
 
 - Activity: `app/src/main/java/com/benny/openlauncher/activity/`; сервисы/приёмники: `service/`, `receivers/`; утилиты: `util/`; манифест: `app/src/main/AndroidManifest.xml`; Gradle: `app/build.gradle`, корневой `build.gradle`; CI: `.github/workflows/kidshome-baseline.yml`.
+- Сервер `kids-api`: `server/kids-api/` (`kids_api/app.py`, `db.py`, `policy.py`, `tests/test_api.py`, `deploy/`); на VPS — `/opt/kids-api` (127.0.0.1:8094), БД `/opt/kids-api/data/kids.db`.
 - Изменения — небольшими ветками `kids-home/*` с PR; обновлять `KIDSHOME_SPEC.md`, `KIDSHOME_REMOTE_TZ.md`/`FEATURES`, `ROADMAP.md`, `AGENT.md`, `ARCHITECTURE.md`, `README.md`.
 - Не смешивать реализованное с запланированным; каждой функции — unit-тесты для чистой логики/миграций и запись в device-матрицу.
