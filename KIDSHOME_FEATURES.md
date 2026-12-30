@@ -66,7 +66,7 @@ KidsHome — детский Android-лаунчер: ребёнок видит т
 
 ### 3.6. KidsHome Remote
 
-Отдельное приложение на базе RustDesk Android (AGPL-3.0), сервер RustDesk OSS на VDS; в allowlist KidsHome — только по решению родителя. Сеанс видим, требует `MediaProjection` и Accessibility для управления. В APK KidsHome не встраивается.
+Отдельное приложение на базе RustDesk Android (AGPL-3.0), сервер RustDesk OSS на VDS; в allowlist KidsHome — только по решению родителя. Сеанс видим, требует `MediaProjection` и Accessibility для управления. В APK KidsHome не встраивается. Реализовано (этап 9, 2026-12-30): форк `MagixNvrsk/rustdesk` (`kids-home/remote`), APK `com.benny.openlauncher.remote` «KidsHome Remote» с предзаданными сервером и ключом, собран в CI форка (run 52716702953), установлен на телефон; живое подключение не проверено (нет сети).
 
 ## 4. Сценарии
 
