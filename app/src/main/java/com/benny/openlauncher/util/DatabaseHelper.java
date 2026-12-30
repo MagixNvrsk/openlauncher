@@ -48,7 +48,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     protected Context _context;
 
     public DatabaseHelper(Context c) {
-        super(c, DATABASE_HOME, null, 6);
+        super(c, DATABASE_HOME, null, 7);
         _db = getWritableDatabase();
         _context = c;
     }
@@ -75,6 +75,16 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         if (oldVersion < 4) createKidCommunicationTables(db);
         if (oldVersion < 5) createKidSmsQuarantineTables(db);
         if (oldVersion < 6) createKidRemotePolicyTables(db);
+        if (oldVersion < 7) upgradeKidSync(db);
+    }
+
+    /** Stage 8 additive migration (v6 -> v7): client_uuid mapping for time requests. */
+    private void upgradeKidSync(SQLiteDatabase db) {
+        try {
+            db.execSQL("ALTER TABLE kid_time_requests ADD COLUMN client_uuid TEXT");
+        } catch (RuntimeException ignored) {
+            // Column already exists (fresh database or partially upgraded schema).
+        }
     }
 
     @Override
@@ -856,6 +866,279 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 String.valueOf(KidsRemotePolicy.normalizeSyncIntervalMinutes(minutes)));
     }
 
+    // ---- Remote sync state (stage 8) ----
+
+    /** Base URL of kids-api; stored value overrides the default for tests. */
+    public String getKidApiBaseUrl() {
+        String stored = getKidRemoteSetting("api_base_url", "");
+        return stored == null || stored.trim().isEmpty()
+                ? KidsSyncPolicy.API_BASE_URL : stored.trim();
+    }
+
+    public String getKidDeviceId() {
+        return getKidRemoteSetting("device_id", "");
+    }
+
+    public void setKidDeviceId(String value) {
+        setKidRemoteSetting("device_id", value == null ? "" : value);
+    }
+
+    /** Token is stored encrypted by Android Keystore (see {@link KidsTokenCrypto}). */
+    public String getKidDeviceTokenEnc() {
+        return getKidRemoteSetting("device_token", "");
+    }
+
+    public void setKidDeviceTokenEnc(String value) {
+        setKidRemoteSetting("device_token", value == null ? "" : value);
+    }
+
+    public int getKidPolicyVersion() {
+        try {
+            return Integer.parseInt(getKidRemoteSetting("policy_version", "0"));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    public void setKidPolicyVersion(int version) {
+        setKidRemoteSetting("policy_version", String.valueOf(Math.max(0, version)));
+    }
+
+    public long getKidLastSyncAt() {
+        try {
+            return Long.parseLong(getKidRemoteSetting("last_sync_at", "0"));
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
+    }
+
+    public void setKidLastSyncAt(long millis) {
+        setKidRemoteSetting("last_sync_at", String.valueOf(Math.max(0L, millis)));
+    }
+
+    public String getKidLastSyncError() {
+        return getKidRemoteSetting("last_sync_error", "");
+    }
+
+    public void setKidLastSyncError(String message) {
+        setKidRemoteSetting("last_sync_error", message == null ? "" : message);
+    }
+
+    public void clearKidSyncIdentity() {
+        setKidRemoteSetting("device_id", "");
+        setKidRemoteSetting("device_token", "");
+        setKidRemoteSetting("policy_version", "0");
+        setKidRemoteSetting("last_sync_at", "0");
+        setKidRemoteSetting("last_sync_error", "");
+    }
+
+    public static final class KidSyncTimeRequest {
+        public final long id;
+        public final String clientUuid;
+        public final String day;
+        public final String scopeType;
+        public final String scopeId;
+        public final int minutes;
+
+        public KidSyncTimeRequest(long id, String clientUuid, String day,
+                                  String scopeType, String scopeId, int minutes) {
+            this.id = id;
+            this.clientUuid = clientUuid;
+            this.day = day;
+            this.scopeType = scopeType;
+            this.scopeId = scopeId;
+            this.minutes = minutes;
+        }
+    }
+
+    /**
+     * Pending local extra-time requests with a stable client_uuid (assigned on first use),
+     * ready for the kids-api sync payload.
+     */
+    public List<KidSyncTimeRequest> getKidPendingSyncTimeRequests() {
+        SQLiteDatabase db = getWritableDatabase();
+        List<Long> missing = new ArrayList<>();
+        Cursor cursor = db.rawQuery(
+                "SELECT id FROM kid_time_requests WHERE status = 'pending' "
+                        + "AND (client_uuid IS NULL OR client_uuid = '')", null);
+        try {
+            while (cursor.moveToNext()) missing.add(cursor.getLong(0));
+        } finally {
+            cursor.close();
+        }
+        for (long requestId : missing) {
+            ContentValues values = new ContentValues();
+            values.put("client_uuid", KidsSyncPolicy.newClientUuid());
+            db.update("kid_time_requests", values, "id = ?",
+                    new String[]{String.valueOf(requestId)});
+        }
+        List<KidSyncTimeRequest> result = new ArrayList<>();
+        Cursor rows = db.rawQuery(
+                "SELECT id, client_uuid, day, scope_type, scope_id, requested_minutes "
+                        + "FROM kid_time_requests WHERE status = 'pending' "
+                        + "ORDER BY created_at ASC LIMIT 100", null);
+        try {
+            while (rows.moveToNext()) {
+                result.add(new KidSyncTimeRequest(rows.getLong(0), rows.getString(1),
+                        rows.getString(2), rows.getString(3), rows.getString(4),
+                        rows.getInt(5)));
+            }
+        } finally {
+            rows.close();
+        }
+        return result;
+    }
+
+    public boolean hasKidRecentPendingTimeRequests(long windowMs) {
+        long since = System.currentTimeMillis() - Math.max(0L, windowMs);
+        Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM kid_time_requests "
+                        + "WHERE status = 'pending' AND created_at >= ? LIMIT 1",
+                new String[]{String.valueOf(since)});
+        try {
+            return cursor.moveToFirst();
+        } finally {
+            cursor.close();
+        }
+    }
+
+    /** Applies a server decision to a pending local request (idempotent by client_uuid). */
+    public boolean applyKidRemoteTimeDecision(String clientUuid, String serverStatus,
+                                              int grantedMinutes) {
+        if (clientUuid == null || !KidsSyncPolicy.isValidClientUuid(clientUuid)) return false;
+        String localStatus = KidsSyncPolicy.localStatusForDecision(serverStatus);
+        if (localStatus == null) return false;
+        boolean approve = KidsSyncPolicy.LOCAL_STATUS_APPROVED.equals(localStatus);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            Cursor cursor = db.rawQuery(
+                    "SELECT id, day, scope_type, scope_id, requested_minutes "
+                            + "FROM kid_time_requests "
+                            + "WHERE client_uuid = ? AND status = 'pending' LIMIT 1",
+                    new String[]{clientUuid});
+            long requestId;
+            String day, scopeType, scopeId;
+            int requested;
+            try {
+                if (!cursor.moveToFirst()) return false;
+                requestId = cursor.getLong(0);
+                day = cursor.getString(1);
+                scopeType = cursor.getString(2);
+                scopeId = cursor.getString(3);
+                requested = cursor.getInt(4);
+            } finally {
+                cursor.close();
+            }
+            long now = System.currentTimeMillis();
+            ContentValues decision = new ContentValues();
+            decision.put("status", localStatus);
+            decision.put("resolved_at", now);
+            if (db.update("kid_time_requests", decision, "id = ? AND status = 'pending'",
+                    new String[]{String.valueOf(requestId)}) != 1) {
+                return false;
+            }
+            if (approve) {
+                int minutes = KidsSyncPolicy.effectiveGrantedMinutes(grantedMinutes, requested);
+                ContentValues grant = new ContentValues();
+                grant.put("request_id", requestId);
+                grant.put("day", day);
+                grant.put("scope_type", scopeType);
+                grant.put("scope_id", scopeId);
+                grant.put("extra_minutes", minutes);
+                grant.put("created_at", now);
+                db.insertWithOnConflict("kid_time_grants", null, grant,
+                        SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public static final class KidRemoteAppPolicy {
+        public final String packageName;
+        public final String activityName;
+        public final boolean approved;
+        public final boolean internetAllowed;
+        public final String timeMode;
+        public final int dailyMinutes;
+
+        public KidRemoteAppPolicy(String packageName, String activityName, boolean approved,
+                                  boolean internetAllowed, String timeMode, int dailyMinutes) {
+            this.packageName = packageName == null ? "" : packageName;
+            this.activityName = activityName == null ? "" : activityName;
+            this.approved = approved;
+            this.internetAllowed = internetAllowed;
+            this.timeMode = KidsRemotePolicy.normalizeTimeMode(timeMode);
+            this.dailyMinutes = Math.max(0, Math.min(10080, dailyMinutes));
+        }
+    }
+
+    /**
+     * Transactionally applies the server policy (stage 8): global online switch, sync interval,
+     * approved applications and per-app time modes. Launcher layout, PIN, contacts, SMS and
+     * usage history are never touched.
+     */
+    public void applyKidRemotePolicy(boolean onlineAccessEnabled, int syncIntervalMinutes,
+                                     List<KidRemoteAppPolicy> apps) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            setKidOnlineAccessEnabled(onlineAccessEnabled);
+            setKidSyncIntervalMinutes(syncIntervalMinutes);
+            if (apps != null) {
+                List<Long> groupIds = getKidGroupIds();
+                Long defaultGroupId = groupIds.isEmpty() ? null : groupIds.get(0);
+                for (KidRemoteAppPolicy app : apps) {
+                    if (app == null) continue;
+                    String pkg = app.packageName.trim();
+                    String act = app.activityName.trim();
+                    if (pkg.length() == 0) continue;
+                    if (!app.approved) {
+                        db.delete("kid_allowed_apps",
+                                "package_name = ? AND activity_name = ?", new String[]{pkg, act});
+                        db.delete("kid_app_policy",
+                                "package_name = ? AND activity_name = ?", new String[]{pkg, act});
+                        continue;
+                    }
+                    Cursor exists = db.rawQuery(
+                            "SELECT 1 FROM kid_allowed_apps "
+                                    + "WHERE package_name = ? AND activity_name = ? LIMIT 1",
+                            new String[]{pkg, act});
+                    boolean present;
+                    try {
+                        present = exists.moveToFirst();
+                    } finally {
+                        exists.close();
+                    }
+                    if (!present && act.length() > 0 && defaultGroupId != null) {
+                        ContentValues allowed = new ContentValues();
+                        allowed.put("package_name", pkg);
+                        allowed.put("activity_name", act);
+                        allowed.put("group_id", defaultGroupId);
+                        allowed.put("position", 1000);
+                        db.insertWithOnConflict("kid_allowed_apps", null, allowed,
+                                SQLiteDatabase.CONFLICT_IGNORE);
+                    }
+                    ContentValues policy = new ContentValues();
+                    policy.put("package_name", pkg);
+                    policy.put("activity_name", act);
+                    policy.put("internet_allowed", app.internetAllowed ? 1 : 0);
+                    policy.put("time_mode", app.timeMode);
+                    policy.put("daily_minutes", app.dailyMinutes);
+                    policy.put("updated_at", System.currentTimeMillis());
+                    db.insertWithOnConflict("kid_app_policy", null, policy,
+                            SQLiteDatabase.CONFLICT_REPLACE);
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     public static final class KidQuarantineEntry {
         public final long id;
         public final String messageType;
@@ -1081,7 +1364,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     private void createKidTimeRequestTables(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS kid_time_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, requested_minutes INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, resolved_at INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS kid_time_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, requested_minutes INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, resolved_at INTEGER, client_uuid TEXT)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_time_requests_pending ON kid_time_requests(status, created_at)");
         db.execSQL("CREATE TABLE IF NOT EXISTS kid_time_grants (id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL UNIQUE, day TEXT NOT NULL, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, extra_minutes INTEGER NOT NULL, created_at INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_kid_time_grants_scope_day ON kid_time_grants(day, scope_type, scope_id)");
