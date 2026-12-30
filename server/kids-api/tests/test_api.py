@@ -754,5 +754,39 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(c, 1)
 
 
+    def test_parent_lookup_and_request_filter(self):
+        family = self.make_family("A")
+        status, parent, _, _ = self.admin(
+            "POST", "/internal/v1/families/%d/parents" % family["id"],
+            {"max_user_id": "max-77", "display_name": "Папа"},
+        )
+        self.assertEqual(status, 201)
+        status, data, _, _ = self.admin(
+            "GET", "/internal/v1/parents/by-max-user?max_user_id=max-77"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["family_id"], family["id"])
+        self.assertEqual(data["family_name"], "A")
+        self.assertEqual(data["max_user_id"], "max-77")
+        self.assertEqual(data["parent_id"], parent["id"])
+        status, _, _, _ = self.admin(
+            "GET", "/internal/v1/parents/by-max-user?max_user_id=missing"
+        )
+        self.assertEqual(status, 404)
+        status, _, _, _ = self.admin("GET", "/internal/v1/parents/by-max-user")
+        self.assertEqual(status, 400)
+        self.bot("POST", "/internal/v1/parent-requests", {"max_user_id": "max-1"})
+        self.bot("POST", "/internal/v1/parent-requests", {"max_user_id": "max-2"})
+        status, data, _, _ = self.admin(
+            "GET", "/internal/v1/parent-requests?max_user_id=max-2"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([i["max_user_id"] for i in data["items"]], ["max-2"])
+        status, data, _, _ = self.admin(
+            "GET", "/internal/v1/parent-requests?status=pending&max_user_id=max-1"
+        )
+        self.assertEqual(len(data["items"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

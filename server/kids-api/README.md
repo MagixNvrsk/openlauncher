@@ -32,10 +32,11 @@
 Внутренние (только localhost, Bearer `KIDS_BOT_TOKEN` / `KIDS_ADMIN_TOKEN`):
 
 - заявки родителей: `POST /internal/v1/parent-requests`,
-  `GET /internal/v1/parent-requests?status=`,
+  `GET /internal/v1/parent-requests?status=&max_user_id=`,
   `POST /internal/v1/parent-requests/<id>/decide`;
 - семьи: `GET/POST /internal/v1/families`, `GET /internal/v1/families/<id>`;
-- родители: `GET/POST /internal/v1/families/<id>/parents`;
+- родители: `GET/POST /internal/v1/families/<id>/parents`,
+  `GET /internal/v1/parents/by-max-user?max_user_id=`;
 - дети: `GET/POST /internal/v1/families/<id>/children`, `PATCH /internal/v1/children/<id>`;
 - устройства: `GET /internal/v1/families/<id>/devices`, `GET/PATCH /internal/v1/devices/<id>`,
   `POST /internal/v1/devices/<id>/revoke`;
