@@ -1,0 +1,33 @@
+[Unit]
+Description=KidsHome MAX bot (kids-bot)
+After=network-online.target kids-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kidsbot
+Group=kidsbot
+WorkingDirectory=/opt/kids-bot
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Europe/Moscow
+EnvironmentFile=/etc/kids-bot/env
+ExecStart=/usr/bin/python3 -m kids_bot
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/opt/kids-bot/data
+MemoryMax=96M
+TasksMax=64
+LimitNOFILE=4096
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

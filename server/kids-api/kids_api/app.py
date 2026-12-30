@@ -517,15 +517,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def h_parent_requests_list(self, match, query):
         status = q_str(query, "status", "")
+        max_user_id = q_str(query, "max_user_id", "")
         limit = q_int(query, "limit", default=100, min_value=1, max_value=500)
-        sql = "SELECT * FROM parent_requests"
+        conditions = []
         params = []
         if status:
             if status not in ALLOWED_REQUEST_STATUSES:
                 raise ApiError(400, "invalid_request", "status must be one of %s"
                                % (ALLOWED_REQUEST_STATUSES,))
-            sql += " WHERE status=?"
+            conditions.append("status=?")
             params.append(status)
+        if max_user_id:
+            conditions.append("max_user_id=?")
+            params.append(max_user_id)
+        sql = "SELECT * FROM parent_requests"
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
         sql += " ORDER BY id DESC LIMIT ?"
         params.append(limit)
         rows = self._db().execute(sql, params).fetchall()
@@ -641,6 +648,20 @@ class Handler(BaseHTTPRequestHandler):
             "SELECT * FROM parents WHERE family_id=? ORDER BY id", (family_id,)
         ).fetchall()
         self._json(200, {"items": [dict(r) for r in rows]})
+
+    def h_parent_by_max_user(self, match, query):
+        max_user_id = q_str(query, "max_user_id", "").strip()
+        if not max_user_id:
+            raise ApiError(400, "invalid_request", "max_user_id is required")
+        row = self._db().execute(
+            "SELECT p.id AS parent_id, p.family_id, p.max_user_id, p.display_name,"
+            " p.created_at AS parent_created_at, f.name AS family_name"
+            " FROM parents p JOIN families f ON f.id = p.family_id"
+            " WHERE p.max_user_id = ?", (max_user_id,)
+        ).fetchone()
+        if row is None:
+            raise ApiError(404, "not_found", "Parent not found")
+        self._json(200, dict(row))
 
     def h_parent_create(self, match, query):
         family_id = int(match.group(1))
@@ -1179,6 +1200,8 @@ ROUTES = [
     ("GET", re.compile(r"/internal/v1/families"), "h_families_list", "internal", True),
     ("POST", re.compile(r"/internal/v1/families"), "h_family_create", "internal", True),
     ("GET", re.compile(r"/internal/v1/families/(\d+)"), "h_family_get", "internal", True),
+    ("GET", re.compile(r"/internal/v1/parents/by-max-user"), "h_parent_by_max_user",
+     "internal", True),
     ("GET", re.compile(r"/internal/v1/families/(\d+)/parents"), "h_parents_list",
      "internal", True),
     ("POST", re.compile(r"/internal/v1/families/(\d+)/parents"), "h_parent_create",
