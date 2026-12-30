@@ -45,8 +45,10 @@
 - запросы времени: `GET /internal/v1/time-requests?status=&family_id=&device_id=`,
   `POST /internal/v1/time-requests/<id>/decide`;
 - админы (только admin-токен): `GET/POST /internal/v1/admin-users`,
-  `PATCH /internal/v1/admin-users/<id>`;
-- аудит: `GET /internal/v1/audit?limit=&family_id=&action=`.
+  `GET/PATCH /internal/v1/admin-users/<id>`,
+  `POST /internal/v1/admin-users/credentials-lookup` (для kids-admin: проверка пароля/TOTP);
+- аудит: `GET /internal/v1/audit?limit=&family_id=&action=`,
+  `POST /internal/v1/audit` (только admin-токен: события админ-кабинета `admin_ui.*`).
 
 ## Безопасность
 

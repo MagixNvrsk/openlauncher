@@ -37,6 +37,7 @@ MAX_STR = 255
 CODE_RE = re.compile(r"^[A-Za-z0-9-]{4,64}$")
 CLIENT_UUID_RE = re.compile(r"^[A-Za-z0-9._:-]{4,64}$")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9._@-]{2,64}$")
+AUDIT_ACTION_RE = re.compile(r"^[a-z][a-z0-9_.]{2,63}$")
 ALLOWED_ROLES = ("superadmin", "support")
 ALLOWED_REQUEST_STATUSES = ("pending", "approved", "rejected")
 
@@ -1055,6 +1056,35 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- internal: admin users ----
 
+    def h_admin_user_get(self, match, query):
+        self._require_admin_actor()
+        user_id = int(match.group(1))
+        row = self._db().execute(
+            "SELECT id, login, role, disabled, created_at,"
+            " (totp_secret IS NOT NULL AND totp_secret != '') AS totp_enabled"
+            " FROM admin_users WHERE id=?", (user_id,)
+        ).fetchone()
+        if row is None:
+            raise ApiError(404, "not_found", "Admin user not found")
+        item = dict(row)
+        item["disabled"] = bool(item["disabled"])
+        item["totp_enabled"] = bool(item["totp_enabled"])
+        self._json(200, item)
+
+    def h_admin_credentials_lookup(self, match, query):
+        self._require_admin_actor()
+        data = self._read_json()
+        login = req_str(data, "login", max_len=64, required=True).strip()
+        row = self._db().execute(
+            "SELECT id, login, role, disabled, password_hash, totp_secret, created_at"
+            " FROM admin_users WHERE login=?", (login,)
+        ).fetchone()
+        if row is None:
+            raise ApiError(404, "not_found", "Admin user not found")
+        item = dict(row)
+        item["disabled"] = bool(item["disabled"])
+        self._json(200, item)
+
     def h_admin_users_list(self, match, query):
         self._require_admin_actor()
         rows = self._db().execute(
@@ -1184,6 +1214,40 @@ class Handler(BaseHTTPRequestHandler):
             items.append(item)
         self._json(200, {"items": items})
 
+    def h_audit_create(self, match, query):
+        self._require_admin_actor()
+        data = self._read_json()
+        actor_id = req_str(data, "actor_id", max_len=64, required=True).strip()
+        action = req_str(data, "action", max_len=64, required=True).strip()
+        if not AUDIT_ACTION_RE.fullmatch(action):
+            raise ApiError(400, "invalid_request", "action has invalid format")
+        family_id = req_int(data, "family_id", required=False, default=None, min_value=1)
+        entity = req_str(data, "entity", max_len=64, required=False, default="") or None
+        entity_id = req_str(data, "entity_id", max_len=64, required=False, default="") or None
+        metadata = data.get("metadata", {})
+        if metadata is None:
+            metadata = {}
+        if not isinstance(metadata, dict):
+            raise ApiError(400, "invalid_request", "metadata must be an object")
+        try:
+            encoded = json.dumps(metadata, ensure_ascii=False, sort_keys=True)
+        except (TypeError, ValueError):
+            raise ApiError(400, "invalid_request", "metadata is not JSON-serializable")
+        if len(encoded.encode("utf-8")) > 4096:
+            raise ApiError(400, "invalid_request", "metadata is too large")
+        now = now_iso()
+        conn = self._db()
+        with write_tx(conn):
+            if family_id is not None:
+                self._require_family(conn, family_id)
+            cur = conn.execute(
+                "INSERT INTO audit_log(actor_type, actor_id, family_id, action, entity,"
+                " entity_id, metadata_json, created_at) VALUES(?,?,?,?,?,?,?,?)",
+                ("admin", actor_id, family_id, action, entity, entity_id, encoded, now),
+            )
+            entry_id = cur.lastrowid
+        self._json(201, {"id": entry_id, "created_at": now})
+
 
 ROUTES = [
     ("GET", re.compile(r"/healthz"), "h_healthz", "none", True),
@@ -1233,9 +1297,14 @@ ROUTES = [
      "internal", True),
     ("POST", re.compile(r"/internal/v1/admin-users"), "h_admin_user_create",
      "internal", True),
+    ("POST", re.compile(r"/internal/v1/admin-users/credentials-lookup"),
+     "h_admin_credentials_lookup", "internal", True),
+    ("GET", re.compile(r"/internal/v1/admin-users/(\d+)"), "h_admin_user_get",
+     "internal", True),
     ("PATCH", re.compile(r"/internal/v1/admin-users/(\d+)"), "h_admin_user_patch",
      "internal", True),
     ("GET", re.compile(r"/internal/v1/audit"), "h_audit_list", "internal", True),
+    ("POST", re.compile(r"/internal/v1/audit"), "h_audit_create", "internal", True),
 ]
 
 
