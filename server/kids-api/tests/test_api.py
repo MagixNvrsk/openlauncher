@@ -787,6 +787,100 @@ class ApiTestCase(unittest.TestCase):
         )
         self.assertEqual(len(data["items"]), 1)
 
+    def test_admin_user_get_and_credentials_lookup(self):
+        status, created, _, _ = self.admin(
+            "POST", "/internal/v1/admin-users",
+            {
+                "login": "support.one",
+                "password_hash": "pbkdf2_sha256$1$salt$hash",
+                "totp_secret": "JBSWY3DPEHPK3PXP",
+                "role": "support",
+            },
+        )
+        self.assertEqual(status, 201, created)
+        uid = created["id"]
+        status, data, _, _ = self.admin("GET", "/internal/v1/admin-users/%d" % uid)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["login"], "support.one")
+        self.assertEqual(data["role"], "support")
+        self.assertFalse(data["disabled"])
+        self.assertTrue(data["totp_enabled"])
+        self.assertNotIn("password_hash", data)
+        self.assertNotIn("totp_secret", data)
+        status, _, _, _ = self.admin("GET", "/internal/v1/admin-users/9999")
+        self.assertEqual(status, 404)
+        status, _, _, _ = self.bot("GET", "/internal/v1/admin-users/%d" % uid)
+        self.assertEqual(status, 403)
+        status, data, _, _ = self.admin(
+            "POST", "/internal/v1/admin-users/credentials-lookup",
+            {"login": "support.one"},
+        )
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["password_hash"], "pbkdf2_sha256$1$salt$hash")
+        self.assertEqual(data["totp_secret"], "JBSWY3DPEHPK3PXP")
+        self.assertEqual(data["role"], "support")
+        self.assertFalse(data["disabled"])
+        status, _, _, _ = self.admin(
+            "POST", "/internal/v1/admin-users/credentials-lookup", {"login": "missing"}
+        )
+        self.assertEqual(status, 404)
+        status, _, _, _ = self.bot(
+            "POST", "/internal/v1/admin-users/credentials-lookup",
+            {"login": "support.one"},
+        )
+        self.assertEqual(status, 403)
+        status, _, _, _ = self.admin(
+            "POST", "/internal/v1/admin-users/credentials-lookup", {}
+        )
+        self.assertEqual(status, 400)
+
+    def test_audit_create(self):
+        family = self.make_family("Аудит")
+        status, data, _, _ = self.admin(
+            "POST", "/internal/v1/audit",
+            {
+                "actor_id": "support.one",
+                "action": "admin_ui.login_failed",
+                "family_id": family["id"],
+                "entity": "admin_user",
+                "entity_id": "1",
+                "metadata": {"reason": "bad_password"},
+            },
+        )
+        self.assertEqual(status, 201, data)
+        entry_id = data["id"]
+        status, listing, _, _ = self.admin("GET", "/internal/v1/audit?action=admin_ui.")
+        self.assertEqual(status, 200)
+        item = [i for i in listing["items"] if i["id"] == entry_id][0]
+        self.assertEqual(item["actor_type"], "admin")
+        self.assertEqual(item["actor_id"], "support.one")
+        self.assertEqual(item["family_id"], family["id"])
+        self.assertEqual(item["metadata"]["reason"], "bad_password")
+        status, _, _, _ = self.bot(
+            "POST", "/internal/v1/audit",
+            {"actor_id": "x", "action": "admin_ui.login"},
+        )
+        self.assertEqual(status, 403)
+        status, _, _, _ = self.admin(
+            "POST", "/internal/v1/audit", {"actor_id": "x", "action": "BAD ACTION"}
+        )
+        self.assertEqual(status, 400)
+        status, _, _, _ = self.admin(
+            "POST", "/internal/v1/audit",
+            {"actor_id": "x", "action": "admin_ui.login", "family_id": 9999},
+        )
+        self.assertEqual(status, 404)
+        status, _, _, _ = self.admin(
+            "POST", "/internal/v1/audit",
+            {"actor_id": "x", "action": "admin_ui.login", "metadata": {"a": "x" * 5000}},
+        )
+        self.assertEqual(status, 400)
+        status, _, _, _ = self.admin(
+            "POST", "/internal/v1/audit",
+            {"actor_id": "x", "action": "admin_ui.login", "metadata": ["not", "object"]},
+        )
+        self.assertEqual(status, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

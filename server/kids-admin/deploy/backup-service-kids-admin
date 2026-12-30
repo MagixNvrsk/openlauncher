@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+source /usr/local/lib/vps-backup/common.sh
+ITEM_KIND="service"
+ITEM_NAME="kids-admin"
+ITEM_TITLE="KidsHome админ-кабинет (admin.nexserv.ru)"
+ITEM_PATHS=( "opt/kids-admin" "etc/kids-admin" "etc/systemd/system/kids-admin.service" "etc/nginx/conf.d/kids-admin.conf" )
+backup_item "$@"
