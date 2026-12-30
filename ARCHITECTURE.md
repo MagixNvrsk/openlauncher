@@ -44,7 +44,7 @@
 
 ### 2.5. KidsHome Remote
 
-Отдельное Android-приложение на RustDesk (AGPL-3.0), настроенное на RustDesk Server OSS VDS; не встраивается в KidsHome. В allowlist — только по решению родителя; сеанс видим, требует `MediaProjection` и Accessibility для управления. Реализовано 2026-12-30: форк `MagixNvrsk/rustdesk` (ветка `kids-home/remote`), APK `com.benny.openlauncher.remote` «KidsHome Remote» с предзаданными сервером `magixnvrsk.duckdns.org` и ключом RustDesk; собран в CI форка (run 52716702953), установлен на телефон (живое подключение не проверено — нет сети).
+Отдельное Android-приложение на RustDesk (AGPL-3.0), настроенное на RustDesk Server OSS VDS; не встраивается в KidsHome. В allowlist — только по решению родителя; сеанс видим, требует `MediaProjection` и Accessibility для управления. Реализовано 2026-12-30: форк `MagixNvrsk/rustdesk` (ветка `kids-home/remote`), APK `com.benny.openlauncher.remote` «KidsHome Remote» с предзаданными сервером `nexserv.ru` и ключом RustDesk; собран в CI форка (run 52716702953), установлен на телефон (живое подключение не проверено — нет сети).
 
 ## 3. Ключевые файлы и правила изменений
 
